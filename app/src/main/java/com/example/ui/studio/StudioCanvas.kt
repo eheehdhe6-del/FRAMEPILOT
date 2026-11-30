@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AccessibilityNew
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CenterFocusStrong
@@ -44,12 +46,14 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RotateRight
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Visibility
@@ -59,6 +63,7 @@ import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +86,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -94,8 +100,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.domain.model.DrawingStroke
 import com.example.domain.model.DrawingTool
 import com.example.domain.model.SceneShape
@@ -118,10 +126,13 @@ import com.example.ui.theme.PaperBorder
 import com.example.ui.theme.PaperLinen
 import com.example.ui.theme.PaperSheet
 import com.example.ui.theme.StudioCoral
+import com.example.ui.theme.StudioCoralSoft
 import com.example.ui.theme.StudioLavender
 import com.example.ui.theme.StudioLavenderSoft
 import com.example.ui.theme.StudioMint
 import com.example.ui.theme.StudioMintSoft
+import com.example.ui.theme.StudioSky
+import com.example.ui.theme.StudioSkySoft
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
@@ -196,15 +207,16 @@ fun StudioCanvas(
     val activeFrameIndex = orderedFrames.indexOfFirst { it.id == state.selectedFrameId }.coerceAtLeast(0)
     val activeFrame = orderedFrames.getOrNull(activeFrameIndex)
     val prevFrame = if (activeFrameIndex > 0) orderedFrames[activeFrameIndex - 1] else null
+    val prevFrame2 = if (activeFrameIndex > 1) orderedFrames[activeFrameIndex - 2] else null
     val nextFrame = if (activeFrameIndex < orderedFrames.lastIndex) orderedFrames[activeFrameIndex + 1] else null
 
     val orderedScenes = remember(project.scenes) { project.scenes.sortedBy { it.orderIndex } }
     val activeSceneIndex = orderedScenes.indexOfFirst { it.id == scene.id }
-    val ghostPrevScene = if (state.connectedScenesMode && prevFrame == null && activeSceneIndex > 0) {
+    val ghostPrevScene = if (state.onionSkinEnabled && !state.isPlaying && prevFrame == null && activeSceneIndex > 0) {
         val prevSc = orderedScenes[activeSceneIndex - 1]
         prevSc to TimelineEngine.normalizeOrder(prevSc.frames).lastOrNull()
     } else null
-    val ghostNextScene = if (state.connectedScenesMode && nextFrame == null && activeSceneIndex >= 0 && activeSceneIndex < orderedScenes.lastIndex) {
+    val ghostNextScene = if (state.onionSkinEnabled && !state.isPlaying && nextFrame == null && activeSceneIndex >= 0 && activeSceneIndex < orderedScenes.lastIndex) {
         val nextSc = orderedScenes[activeSceneIndex + 1]
         nextSc to TimelineEngine.normalizeOrder(nextSc.frames).firstOrNull()
     } else null
@@ -220,7 +232,11 @@ fun StudioCanvas(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(PaperLinen)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(PaperLinen, Color(0xFFEBE2D3))
+                )
+            )
             .clipToBounds()
             .onSizeChanged { canvasSize = it }
     ) {
@@ -587,10 +603,15 @@ fun StudioCanvas(
                     rotate(evalCamera.rotationDeg, pivot = Offset(cx, cy))
                 }
             }) {
-                // Soft paper drop shadow
+                // Layered soft studio paper drop shadow
                 drawRect(
-                    color = InkCharcoal.copy(alpha = 0.08f),
-                    topLeft = Offset(14f, 18f),
+                    color = InkCharcoal.copy(alpha = 0.05f),
+                    topLeft = Offset(18f, 24f),
+                    size = Size(docW, docH)
+                )
+                drawRect(
+                    color = InkCharcoal.copy(alpha = 0.10f),
+                    topLeft = Offset(8f, 12f),
                     size = Size(docW, docH)
                 )
 
@@ -601,10 +622,10 @@ fun StudioCanvas(
                     activeFrame = activeFrame,
                     previousFrame = prevFrame,
                     nextFrame = nextFrame,
-                    onionSkinEnabled = state.onionSkinEnabled && state.activeMode == StudioMode.DRAW_FRAMES,
+                    onionSkinEnabled = state.onionSkinEnabled && !state.isPlaying,
                     evaluateMotionAtMs = evaluateAtMs,
                     textMeasurer = textMeasurer,
-                    showPoseSkeleton = (state.activeMode != StudioMode.DRAW_FRAMES || state.activeSheet == StudioSheet.POSE_EDITOR) && !state.isPlaying,
+                    showPoseSkeleton = (state.activeSheet == StudioSheet.POSE_EDITOR) && !state.isPlaying,
                     selectedShapeIds = state.selectedShapeIds,
                     selectedTextIds = state.selectedTextIds,
                     selectedStrokeIds = state.selectedStrokeIds,
@@ -613,7 +634,8 @@ fun StudioCanvas(
                     highlightedPoseJoint = if (state.activeSheet == StudioSheet.POSE_EDITOR && !state.poseEditWholeBody) state.selectedPoseJoint else null,
                     highlightWholePose = state.activeSheet == StudioSheet.POSE_EDITOR && state.poseEditWholeBody,
                     ghostPrevScene = ghostPrevScene,
-                    ghostNextScene = ghostNextScene
+                    ghostNextScene = ghostNextScene,
+                    previousFrame2 = prevFrame2
                 )
 
                 // Optional document grid
@@ -714,20 +736,20 @@ fun StudioCanvas(
             Modifier
         }
 
-        // Top-Left Active Layer, Quick 2D Pose, Fullscreen Controls & Recording Path Pills
+        // Top-Left Active Layer, Fullscreen Controls & Recording Path Pills
         Column(
             modifier = hudInsetsModifier
                 .align(Alignment.TopStart)
-                .padding(10.dp),
+                .padding(start = 8.dp, top = 8.dp, end = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalAlignment = Alignment.Start
         ) {
             if (state.isCanvasFullscreen) {
                 Surface(
                     shape = CircleShape,
-                    color = PaperSheet.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, PaperBorder),
-                    shadowElevation = 3.dp
+                    color = PaperSheet.copy(alpha = 0.95f),
+                    border = BorderStroke(0.75.dp, PaperBorder),
+                    shadowElevation = 6.dp
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -737,7 +759,7 @@ fun StudioCanvas(
                         Row(
                             modifier = Modifier
                                 .clickable { viewModel.setCanvasFullscreen(false) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
                                 .testTag("canvas_fullscreen_exit"),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -759,41 +781,41 @@ fun StudioCanvas(
                             onClick = { viewModel.undo() },
                             enabled = state.canUndo,
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(30.dp)
                                 .testTag("fullscreen_undo_button")
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.Undo,
                                 contentDescription = "Undo",
                                 tint = if (state.canUndo) InkCharcoal else InkSlate.copy(alpha = 0.3f),
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                         IconButton(
                             onClick = { viewModel.redo() },
                             enabled = state.canRedo,
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(30.dp)
                                 .testTag("fullscreen_redo_button")
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.Redo,
                                 contentDescription = "Redo",
                                 tint = if (state.canRedo) InkCharcoal else InkSlate.copy(alpha = 0.3f),
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                         IconButton(
                             onClick = { viewModel.toggleHideToolsInFullscreen() },
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(30.dp)
                                 .testTag("fullscreen_tools_toggle")
                         ) {
                             Icon(
                                 if (state.hideToolsInFullscreen) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                 contentDescription = if (state.hideToolsInFullscreen) "Show drawing tools" else "Hide drawing tools",
                                 tint = InkSlate,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
@@ -804,7 +826,7 @@ fun StudioCanvas(
                 Surface(
                     shape = CircleShape,
                     color = StudioLavender,
-                    shadowElevation = 2.dp
+                    shadowElevation = 4.dp
                 ) {
                     Text(
                         "Draw movement path on canvas",
@@ -814,50 +836,48 @@ fun StudioCanvas(
                     )
                 }
             } else if (!(state.isCanvasFullscreen && state.hideToolsInFullscreen)) {
+                val isStatic = state.selectedLayer?.effectiveIsStatic == true
                 Surface(
                     shape = CircleShape,
-                    color = PaperSheet.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, PaperBorder),
+                    color = PaperSheet.copy(alpha = 0.94f),
+                    border = BorderStroke(0.75.dp, PaperBorder),
+                    shadowElevation = 4.dp,
                     modifier = Modifier
+                        .widthIn(max = 100.dp)
                         .clickable { viewModel.openSheet(StudioSheet.LAYERS) }
                         .testTag("canvas_layer_pill")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.Layers, contentDescription = null, tint = StudioCoral, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(5.dp))
+                        Icon(
+                            Icons.Rounded.Layers,
+                            contentDescription = null,
+                            tint = if (isStatic) StudioSky else StudioCoral,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             state.selectedLayer?.name ?: "Layer",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = InkCharcoal
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkCharcoal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                    }
-                }
-                if (!state.isPlaying && state.activeSheet != StudioSheet.POSE_EDITOR) {
-                    val hasRig = state.selectedLayer?.skeletonPose != null ||
-                        scene.layers.any { it.skeletonPose != null }
-                    Surface(
-                        shape = CircleShape,
-                        color = StudioMintSoft.copy(alpha = 0.96f),
-                        border = BorderStroke(1.dp, StudioMint.copy(alpha = 0.45f)),
-                        shadowElevation = 2.dp,
-                        modifier = Modifier
-                            .clickable { viewModel.openPoseEditorQuick() }
-                            .testTag("studio_pose_editor_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Spacer(Modifier.width(4.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isStatic) StudioSkySoft else StudioCoralSoft
                         ) {
-                            Icon(Icons.Rounded.AccessibilityNew, contentDescription = "Open 2D Pose Editor", tint = StudioMint, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
                             Text(
-                                if (hasRig) "Edit Pose" else "Add 2D Rig",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = StudioMint
+                                if (isStatic) "Static" else "Cel",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                color = if (isStatic) StudioSky else StudioCoral,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -865,52 +885,76 @@ fun StudioCanvas(
             }
         }
 
-        // Top-Right Zoom, View & Fullscreen HUD
+        // Top-Right View HUD Capsule + Right-Edge Precision Rail (stacked cleanly so they never overlap on compact heights)
         if (!(state.isCanvasFullscreen && state.hideToolsInFullscreen)) {
-            Row(
+            Column(
                 modifier = hudInsetsModifier
                     .align(Alignment.TopEnd)
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(start = 8.dp, top = 8.dp, end = 8.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = PaperSheet.copy(alpha = 0.92f),
-                    border = BorderStroke(1.dp, PaperBorder)
+                    color = PaperSheet.copy(alpha = 0.94f),
+                    border = BorderStroke(0.75.dp, PaperBorder),
+                    shadowElevation = 6.dp
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .padding(1.dp)
+                                .size(28.dp)
+                                .background(
+                                    color = if (state.onionSkinEnabled) StudioMintSoft else Color.Transparent,
+                                    shape = CircleShape
+                                )
+                                .clickable { viewModel.toggleOnionSkin() }
+                                .testTag("canvas_onion_toggle"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Flip,
+                                contentDescription = if (state.onionSkinEnabled) "Disable onion skinning" else "Enable onion skinning",
+                                tint = if (state.onionSkinEnabled) StudioMint else InkSlate.copy(alpha = 0.45f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                         IconButton(
                             onClick = { viewModel.toggleGrid() },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(28.dp)
                                 .testTag("canvas_grid_toggle")
                         ) {
                             Icon(
                                 Icons.Rounded.GridOn,
                                 contentDescription = "Toggle grid",
                                 tint = if (state.showGrid) StudioCoral else InkSlate,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
                         if (project.aspectRatioLabel == "9:16") {
                             IconButton(
                                 onClick = { viewModel.toggleSafeArea() },
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(28.dp)
                                     .testTag("canvas_safe_area_toggle")
                             ) {
                                 Icon(
                                     Icons.Rounded.CropFree,
                                     contentDescription = "Toggle safe area",
                                     tint = if (state.showSafeArea) StudioLavender else InkSlate,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
                             }
                         }
                         Text(
                             "${(state.viewport.scale * 100).roundToInt()}%",
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
                             color = InkCharcoal,
                             modifier = Modifier
                                 .clickable {
@@ -918,36 +962,123 @@ fun StudioCanvas(
                                         viewModel.fitCanvasToViewport(canvasSize.width.toFloat(), canvasSize.height.toFloat())
                                     }
                                 }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
                                 .testTag("canvas_zoom_reset")
                         )
                         IconButton(
-                            onClick = {
-                                if (canvasSize.width > 0 && canvasSize.height > 0) {
-                                    viewModel.fitCanvasToViewport(canvasSize.width.toFloat(), canvasSize.height.toFloat())
-                                }
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.CenterFocusStrong,
-                                contentDescription = "Reset and fit canvas",
-                                tint = InkSlate,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        IconButton(
                             onClick = { viewModel.toggleCanvasFullscreen() },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(28.dp)
                                 .testTag("canvas_fullscreen_toggle")
                         ) {
                             Icon(
                                 if (state.isCanvasFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                                 contentDescription = if (state.isCanvasFullscreen) "Exit full screen drawing" else "Full screen drawing",
                                 tint = if (state.isCanvasFullscreen) StudioCoral else InkSlate,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(16.dp)
                             )
+                        }
+                    }
+                }
+
+                // Right-Edge Precision Rail (Pose Editor + QuickShape Snap)
+                if (!state.isPlaying && state.activeSheet != StudioSheet.POSE_EDITOR) {
+                    val hasRig = state.selectedLayer?.skeletonPose != null ||
+                        scene.layers.any { it.skeletonPose != null }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // 2D Pose / Rig shortcut
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = StudioMintSoft.copy(alpha = 0.96f),
+                            border = BorderStroke(0.75.dp, StudioMint.copy(alpha = 0.45f)),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 40.dp)
+                                .clickable { viewModel.openPoseEditorQuick() }
+                                .semantics { contentDescription = "Open 2D Pose Editor" }
+                                .testTag("studio_pose_editor_pill")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AccessibilityNew,
+                                    contentDescription = "Open 2D Pose Editor",
+                                    tint = StudioMint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    if (hasRig) "Pose" else "Rig",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StudioMint
+                                )
+                            }
+                        }
+
+                        // QuickShape Auto-Snap Toggle
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (state.quickShapeEnabled) StudioLavenderSoft else PaperSheet.copy(alpha = 0.94f),
+                            border = BorderStroke(
+                                width = if (state.quickShapeEnabled) 1.5.dp else 0.75.dp,
+                                color = if (state.quickShapeEnabled) StudioLavender else PaperBorder
+                            ),
+                            shadowElevation = if (state.quickShapeEnabled) 5.dp else 3.dp,
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 42.dp)
+                                .clickable { viewModel.toggleQuickShape() }
+                                .semantics {
+                                    contentDescription = if (state.quickShapeEnabled) {
+                                        "QuickShape auto-snap is ON. Tap to turn off."
+                                    } else {
+                                        "QuickShape auto-snap is OFF. Tap to turn on."
+                                    }
+                                }
+                                .testTag("canvas_quick_shape_toggle")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .background(
+                                                color = if (state.quickShapeEnabled) StudioLavender else InkSlate.copy(alpha = 0.35f),
+                                                shape = CircleShape
+                                            )
+                                    )
+                                    Icon(
+                                        Icons.Rounded.AutoFixHigh,
+                                        contentDescription = null,
+                                        tint = if (state.quickShapeEnabled) StudioLavender else InkSlate,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    "Snap",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (state.quickShapeEnabled) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (state.quickShapeEnabled) StudioLavender else InkCharcoal
+                                )
+                                Text(
+                                    if (state.quickShapeEnabled) "ON" else "OFF",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (state.quickShapeEnabled) StudioLavender else InkSlate
+                                )
+                            }
                         }
                     }
                 }
@@ -962,11 +1093,11 @@ fun StudioCanvas(
             exit = fadeOut(),
             modifier = hudInsetsModifier
                 .align(Alignment.TopCenter)
-                .padding(top = 54.dp)
+                .padding(top = 48.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .shadow(3.dp, CircleShape)
+                    .shadow(4.dp, CircleShape)
                     .background(StudioLavender, CircleShape)
                     .testTag("quick_shape_feedback_pill")
             ) {
@@ -986,70 +1117,6 @@ fun StudioCanvas(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = PaperSheet
-                    )
-                }
-            }
-        }
-
-        // Right-Edge Compact QuickShape Toggle Button
-        if (!state.isPlaying && state.activeSheet != StudioSheet.POSE_EDITOR && !(state.isCanvasFullscreen && state.hideToolsInFullscreen)) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = if (state.quickShapeEnabled) StudioLavenderSoft else PaperSheet.copy(alpha = 0.94f),
-                border = BorderStroke(
-                    width = if (state.quickShapeEnabled) 2.dp else 1.dp,
-                    color = if (state.quickShapeEnabled) StudioLavender else PaperBorder
-                ),
-                shadowElevation = if (state.quickShapeEnabled) 4.dp else 2.dp,
-                modifier = hudInsetsModifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 10.dp)
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clickable { viewModel.toggleQuickShape() }
-                    .semantics {
-                        contentDescription = if (state.quickShapeEnabled) {
-                            "QuickShape auto-snap is ON. Tap to turn off."
-                        } else {
-                            "QuickShape auto-snap is OFF. Tap to turn on."
-                        }
-                    }
-                    .testTag("canvas_quick_shape_toggle")
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .background(
-                                    color = if (state.quickShapeEnabled) StudioLavender else InkSlate.copy(alpha = 0.35f),
-                                    shape = CircleShape
-                                )
-                        )
-                        Icon(
-                            Icons.Rounded.AutoFixHigh,
-                            contentDescription = null,
-                            tint = if (state.quickShapeEnabled) StudioLavender else InkSlate,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    Text(
-                        "Snap",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (state.quickShapeEnabled) FontWeight.Bold else FontWeight.Medium,
-                        color = if (state.quickShapeEnabled) StudioLavender else InkCharcoal
-                    )
-                    Text(
-                        if (state.quickShapeEnabled) "ON" else "OFF",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (state.quickShapeEnabled) StudioLavender else InkSlate
                     )
                 }
             }
@@ -1078,7 +1145,7 @@ fun StudioCanvas(
                 color = PaperSheet,
                 border = BorderStroke(1.dp, StudioLavender),
                 shadowElevation = 4.dp,
-                modifier = Modifier
+                modifier = hudInsetsModifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 8.dp, vertical = 12.dp)
                     .testTag("selection_context_bar")

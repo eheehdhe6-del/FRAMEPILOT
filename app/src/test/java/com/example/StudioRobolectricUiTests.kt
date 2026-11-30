@@ -399,6 +399,10 @@ class StudioRobolectricUiTests {
         composeTestRule.waitForIdle()
 
         // StudioTopBar displays multi-scene badge "1/6 · Campus Hook"
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("1/6 · Campus Hook", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("After College Ends (30s)").assertIsDisplayed()
         composeTestRule.onNodeWithText("1/6 · Campus Hook", substring = true).assertIsDisplayed()
 
@@ -521,6 +525,15 @@ class StudioRobolectricUiTests {
             fullscreenBounds.height > normalBounds.height + 100f
         )
 
+        // Verify universal onion skin toggle is accessible on canvas HUD in all modes and fullscreen
+        composeTestRule.onNodeWithContentDescription("Disable onion skinning").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("canvas_onion_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Enable onion skinning").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("canvas_onion_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Disable onion skinning").assertIsDisplayed()
+
         // Hide tools for pure canvas view, then show again
         composeTestRule.onNodeWithTag("fullscreen_tools_toggle").performClick()
         composeTestRule.waitForIdle()
@@ -534,6 +547,64 @@ class StudioRobolectricUiTests {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("studio_top_bar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("timeline_collapse_toggle").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("canvas_onion_toggle").assertIsDisplayed()
+    }
+
+    @Test
+    fun `independent layer frame timing holds static layers while animated cels stay isolated on blank frames`() {
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 8_000) {
+            composeTestRule.onAllNodesWithTag("library_projects_grid").fetchSemanticsNodes().isNotEmpty() &&
+                composeTestRule.onAllNodesWithText("0 project(s)").fetchSemanticsNodes().isEmpty()
+        }
+        composeTestRule.onNodeWithTag("library_projects_grid")
+            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
+        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            Thread.sleep(50)
+            composeTestRule.onAllNodesWithTag("studio_drawing_canvas").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. In Draw Frames mode, ensure timeline is expanded
+        composeTestRule.onNodeWithTag("mode_tab_draw_frames").performClick()
+        composeTestRule.waitForIdle()
+
+        // 2. Add blank frame after Frame 1
+        composeTestRule.onNodeWithTag("frame_add_blank").performClick()
+        composeTestRule.waitForIdle()
+
+        // Verify Frame 2 is created and selected
+        composeTestRule.onNodeWithTag("frame_card_2").assertIsDisplayed()
+
+        // 3. Draw a new stroke on Frame 2 on the active character layer
+        composeTestRule.onNodeWithTag("studio_drawing_canvas").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(centerX, centerY))
+            moveTo(androidx.compose.ui.geometry.Offset(centerX + 60f, centerY + 60f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        // 4. Clear cel on Frame 2 via frame_clear_cel
+        composeTestRule.onNodeWithTag("frame_clear_cel").performClick()
+        composeTestRule.waitForIdle()
+
+        // 5. Open Layers sheet -> verify single clean static pill and animated pill
+        composeTestRule.onNodeWithTag("timeline_layers_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithTag("toggle_static_layer_grad-s1-bg").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-bg").performScrollTo().assertTextContains("Static · Holds Scene")
+        composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-hero").performScrollTo().assertTextContains("Animated · Cels")
+
+        // Toggle static mode for hero layer and verify it updates
+        composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-hero").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-hero").performScrollTo().assertTextContains("Static · Holds Scene")
     }
 }
 

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -105,19 +106,36 @@ fun TimelinePanel(
     val selectedIdx = orderedFrames.indexOfFirst { it.id == state.selectedFrameId }.coerceAtLeast(0)
     val selectedFrame = orderedFrames.getOrNull(selectedIdx)
 
-    var showTracksTab by remember(state.activeMode) {
-        mutableStateOf(state.activeMode == StudioMode.MOTION_STUDIO)
-    }
+    val showTracksTab = state.activeMode == StudioMode.MOTION_STUDIO
     var showFrameNoteDialog by remember { mutableStateOf(false) }
 
     Surface(
         color = PaperSheet,
-        border = BorderStroke(1.dp, PaperBorder),
+        border = BorderStroke(0.75.dp, PaperBorder),
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        shadowElevation = 6.dp,
+        shadowElevation = 8.dp,
         modifier = modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+        ) {
+            // Subtle iPad dock grabber indicator
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.toggleTimelineExpanded() }
+                    .padding(top = 5.dp, bottom = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 34.dp, height = 3.5.dp)
+                        .background(PaperBorder.copy(alpha = 0.95f), CircleShape)
+                )
+            }
+
             // Compact Playback & Collapse Bar (Always visible)
             Row(
                 modifier = Modifier
@@ -260,26 +278,6 @@ fun TimelinePanel(
                         }
                     }
 
-                    // Toggle between Frames & Unified Tracks
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = PaperLinen,
-                        modifier = Modifier
-                            .clickable {
-                                showTracksTab = !showTracksTab
-                                if (!state.timelineExpanded) viewModel.toggleTimelineExpanded()
-                            }
-                            .testTag("timeline_view_toggle")
-                    ) {
-                        Text(
-                            if (showTracksTab) "Tracks" else "Frames",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (showTracksTab) StudioLavender else StudioCoral,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                        )
-                    }
-
                     IconButton(
                         onClick = { viewModel.openSheet(StudioSheet.LAYERS) },
                         modifier = Modifier
@@ -316,6 +314,10 @@ fun TimelinePanel(
                         ConnectedReelSequenceBar(state = state, viewModel = viewModel)
                     }
                     if (!showTracksTab) {
+                        val frameRanges = remember(orderedFrames) { TimelineEngine.calculateFrameRanges(orderedFrames) }
+                        val currentRange = frameRanges.getOrNull(selectedIdx)
+                        val isStaticLayer = state.selectedLayer?.effectiveIsStatic == true
+
                         // Frame Operations Strip
                         Row(
                             modifier = Modifier
@@ -342,36 +344,70 @@ fun TimelinePanel(
                                 onClick = { viewModel.duplicateSelectedFrame() }
                             )
                             if (selectedFrame != null) {
-                                // Exposure duration selector
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = PaperSheet,
-                                    border = BorderStroke(1.dp, PaperBorder)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            "−",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            modifier = Modifier
-                                                .clickable {
-                                                    viewModel.setSelectedFrameExposure((selectedFrame.exposureFrames - 1).coerceAtLeast(1))
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
-                                        Text(
-                                            "Hold ${selectedFrame.exposureFrames}f",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = InkCharcoal
-                                        )
-                                        Text(
-                                            "+",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            modifier = Modifier
-                                                .clickable {
-                                                    viewModel.setSelectedFrameExposure(selectedFrame.exposureFrames + 1)
-                                                }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        )
+                                if (isStaticLayer) {
+                                    // Static layer indicator with quick toggle
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = StudioSkySoft,
+                                        border = BorderStroke(1.dp, StudioSky.copy(alpha = 0.45f)),
+                                        modifier = Modifier.clickable {
+                                            state.selectedLayer?.id?.let { viewModel.toggleLayerStatic(it) }
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Text(
+                                                "Static: '${state.selectedLayer?.name}' (Holds Scene)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = StudioSky
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    // Independent exposure duration selector for animated layer
+                                    val layerHold = selectedFrame.exposureForLayer(state.selectedLayerId)
+                                    val rangeText = if (currentRange != null && layerHold > 1) {
+                                        "f${currentRange.startTick}–${currentRange.endTick} (${layerHold}f)"
+                                    } else if (currentRange != null) {
+                                        "f${currentRange.startTick} (1f)"
+                                    } else {
+                                        "Hold ${layerHold}f"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = PaperSheet,
+                                        border = BorderStroke(1.dp, PaperBorder)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                "−",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                modifier = Modifier
+                                                    .clickable {
+                                                        viewModel.setSelectedLayerExposure((layerHold - 1).coerceAtLeast(1))
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                            Text(
+                                                rangeText,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = InkCharcoal
+                                            )
+                                            Text(
+                                                "+",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                modifier = Modifier
+                                                    .clickable {
+                                                        viewModel.setSelectedLayerExposure(layerHold + 1)
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
                                     }
                                 }
 
@@ -425,12 +461,12 @@ fun TimelinePanel(
                                 )
 
                                 TimelineActionChip(
-                                    label = "Onion",
-                                    icon = Icons.Rounded.Flip,
-                                    containerColor = if (state.onionSkinEnabled) StudioMintSoft else PaperLinen,
-                                    contentColor = if (state.onionSkinEnabled) StudioMint else InkSlate,
-                                    testTag = "frame_onion_toggle",
-                                    onClick = { viewModel.toggleOnionSkin() }
+                                    label = "Clear Cel",
+                                    icon = Icons.Rounded.DeleteOutline,
+                                    containerColor = PaperSheet,
+                                    contentColor = StudioCoral,
+                                    testTag = "frame_clear_cel",
+                                    onClick = { viewModel.clearActiveLayerOrFrame() }
                                 )
 
                                 TimelineActionChip(

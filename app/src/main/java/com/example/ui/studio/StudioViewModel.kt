@@ -167,7 +167,7 @@ data class StudioUiState(
     val isLoading: Boolean = true,
     val project: FramePilotProject? = null,
     val activeSceneId: String = "",
-    val activeMode: StudioMode = StudioMode.SCENE_LAYOUT,
+    val activeMode: StudioMode = StudioMode.DRAW_FRAMES,
     val selectedLayerId: String = "",
     val selectedFrameId: String = "",
     val selectedShapeIds: Set<String> = emptySet(),
@@ -310,13 +310,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(isLoading = true) }
             val loaded = store.loadProject(projectId)
                 ?: SampleProjects.createAfterGraduationReelSample().also { store.saveProject(it) }
-            val firstScene = loaded.scenes.sortedBy { it.orderIndex }.firstOrNull()
+            val sanitized = loaded.copy(
+                scenes = loaded.scenes.map { scene ->
+                    val firstFrame = scene.orderedFrames().firstOrNull()
+                    if (firstFrame != null) {
+                        var curFrame: AnimationFrame = firstFrame
+                        val updatedLayers = scene.layers.map { layer ->
+                            if (!layer.effectiveIsStatic && layer.sceneStrokes.isNotEmpty()) {
+                                val existing = curFrame.layerDrawings[layer.id].orEmpty()
+                                if (existing.isEmpty()) {
+                                    curFrame = curFrame.copy(
+                                        layerDrawings = curFrame.layerDrawings + (layer.id to layer.sceneStrokes),
+                                        layerShapes = curFrame.layerShapes + (layer.id to layer.sceneShapes)
+                                    )
+                                }
+                                layer.copy(sceneStrokes = emptyList(), sceneShapes = emptyList())
+                            } else layer
+                        }
+                        val finalFirstFrame: AnimationFrame = curFrame
+                        scene.copy(
+                            layers = updatedLayers,
+                            frames = scene.frames.map { if (it.id == finalFirstFrame.id) finalFirstFrame else it }
+                        )
+                    } else scene
+                }
+            )
+            val firstScene = sanitized.scenes.sortedBy { it.orderIndex }.firstOrNull()
             val firstLayer = preferredLayerForScene(firstScene)
             val firstFrame = firstScene?.orderedFrames()?.firstOrNull()
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    project = loaded,
+                    project = sanitized,
                     activeSceneId = firstScene?.id ?: "",
                     selectedLayerId = firstLayer?.id ?: "",
                     selectedFrameId = firstFrame?.id ?: "",
@@ -631,9 +656,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             points = finalPoints
         )
 
-        val drawToFrame = state.activeMode == StudioMode.DRAW_FRAMES
+        val isStatic = layer.effectiveIsStatic
         mutateActiveScene { scene ->
-            if (drawToFrame) {
+            if (isStatic) {
+                scene.copy(
+                    layers = scene.layers.map { l ->
+                        if (l.id == layer.id) l.copy(sceneStrokes = l.sceneStrokes + stroke) else l
+                    }
+                )
+            } else {
                 val targetFrameId = state.selectedFrame?.id ?: scene.orderedFrames().firstOrNull()?.id
                 scene.copy(
                     frames = scene.frames.map { frame ->
@@ -641,12 +672,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             val existing = frame.layerDrawings[layer.id].orEmpty()
                             frame.copy(layerDrawings = frame.layerDrawings + (layer.id to (existing + stroke)))
                         } else frame
-                    }
-                )
-            } else {
-                scene.copy(
-                    layers = scene.layers.map { l ->
-                        if (l.id == layer.id) l.copy(sceneStrokes = l.sceneStrokes + stroke) else l
                     }
                 )
             }
@@ -659,18 +684,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (layer.locked) return false
         val radius = (state.brushSize * 1.8f).coerceAtLeast(18f)
 
-        val drawToFrame = state.activeMode == StudioMode.DRAW_FRAMES
-        val hasHit = if (drawToFrame) {
+        val isStatic = layer.effectiveIsStatic
+        val hasHit = if (isStatic) {
+            layer.sceneStrokes.any { CanvasTransformEngine.hitTestStroke(it, docX, docY, radius) }
+        } else {
             state.selectedFrame?.layerDrawings?.get(layer.id).orEmpty().any {
                 CanvasTransformEngine.hitTestStroke(it, docX, docY, radius)
-            }
-        } else {
-            layer.sceneStrokes.any { CanvasTransformEngine.hitTestStroke(it, docX, docY, radius) }
+            } || (state.selectedFrame?.id == state.activeScene?.orderedFrames()?.firstOrNull()?.id &&
+                  layer.sceneStrokes.any { CanvasTransformEngine.hitTestStroke(it, docX, docY, radius) })
         }
         if (!hasHit) return false
 
         mutateActiveScene(recordUndo = recordUndo) { scene ->
-            if (drawToFrame) {
+            if (isStatic) {
+                scene.copy(
+                    layers = scene.layers.map { l ->
+                        if (l.id == layer.id) {
+                            l.copy(sceneStrokes = CanvasTransformEngine.eraseAtPoint(l.sceneStrokes, docX, docY, radius))
+                        } else l
+                    }
+                )
+            } else {
                 val frameId = state.selectedFrame?.id
                 scene.copy(
                     frames = scene.frames.map { f ->
@@ -678,14 +712,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             val updated = CanvasTransformEngine.eraseAtPoint(f.layerDrawings[layer.id].orEmpty(), docX, docY, radius)
                             f.copy(layerDrawings = f.layerDrawings + (layer.id to updated))
                         } else f
-                    }
-                )
-            } else {
-                scene.copy(
-                    layers = scene.layers.map { l ->
-                        if (l.id == layer.id) {
-                            l.copy(sceneStrokes = CanvasTransformEngine.eraseAtPoint(l.sceneStrokes, docX, docY, radius))
-                        } else l
                     }
                 )
             }
@@ -734,9 +760,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             filled = false
         )
 
-        val drawToFrame = state.activeMode == StudioMode.DRAW_FRAMES
+        val isStatic = layer.effectiveIsStatic
         mutateActiveScene { scene ->
-            if (drawToFrame) {
+            if (isStatic) {
+                scene.copy(
+                    layers = scene.layers.map { l ->
+                        if (l.id == layer.id) l.copy(sceneShapes = l.sceneShapes + shape) else l
+                    }
+                )
+            } else {
                 val frameId = state.selectedFrame?.id
                 scene.copy(
                     frames = scene.frames.map { f ->
@@ -744,12 +776,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             val existing = f.layerShapes[layer.id].orEmpty()
                             f.copy(layerShapes = f.layerShapes + (layer.id to (existing + shape)))
                         } else f
-                    }
-                )
-            } else {
-                scene.copy(
-                    layers = scene.layers.map { l ->
-                        if (l.id == layer.id) l.copy(sceneShapes = l.sceneShapes + shape) else l
                     }
                 )
             }
@@ -1401,16 +1427,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val layer = state.selectedLayer ?: return
         if (layer.locked) return
+        val isStatic = layer.effectiveIsStatic
         mutateActiveScene { scene ->
-            if (state.activeMode == StudioMode.DRAW_FRAMES) {
-                val frameId = state.selectedFrame?.id
-                scene.copy(
-                    frames = scene.frames.map { f ->
-                        if (f.id == frameId) f.copy(layerDrawings = f.layerDrawings - layer.id, layerShapes = f.layerShapes - layer.id)
-                        else f
-                    }
-                )
-            } else {
+            if (isStatic) {
                 scene.copy(
                     layers = scene.layers.map { l ->
                         if (l.id == layer.id) {
@@ -1423,8 +1442,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         } else l
                     }
                 )
+            } else {
+                val frameId = state.selectedFrame?.id
+                scene.copy(
+                    frames = scene.frames.map { f ->
+                        if (f.id == frameId) f.copy(layerDrawings = f.layerDrawings - layer.id, layerShapes = f.layerShapes - layer.id)
+                        else f
+                    }
+                )
             }
         }
+        showToast(if (isStatic) "Cleared static layer '${layer.name}'" else "Cleared cel for '${layer.name}' on current frame")
     }
 
     fun clearAllCanvasDrawings() {
@@ -1477,11 +1505,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(selectedLayerId = layerId) }
     }
 
-    fun createLayer(name: String, category: LayerCategory) {
+    fun createLayer(name: String, category: LayerCategory, isStatic: Boolean? = null) {
+        val actualIsStatic = isStatic ?: (category == LayerCategory.BACKGROUND)
         val newLayer = Layer(
             id = UUID.randomUUID().toString(),
             name = name.trim().ifBlank { category.label },
             category = category,
+            isStatic = actualIsStatic,
             orderIndex = (_uiState.value.activeScene?.layers?.maxOfOrNull { it.orderIndex } ?: -1) + 1,
             skeletonPose = if (category == LayerCategory.CHARACTER) {
                 SkeletonPose(name = "Starter Pose", joints = defaultStickmanJoints(540f, 960f))
@@ -1492,6 +1522,47 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             scene.copy(layers = updated)
         }
         _uiState.update { it.copy(selectedLayerId = newLayer.id) }
+    }
+
+    fun toggleLayerStatic(layerId: String) {
+        val state = _uiState.value
+        val scene = state.activeScene ?: return
+        val layer = scene.layers.find { it.id == layerId } ?: return
+        val newIsStatic = !layer.effectiveIsStatic
+        val firstFrameId = scene.orderedFrames().firstOrNull()?.id
+        mutateActiveScene { sc ->
+            if (newIsStatic) {
+                val curFrame = state.selectedFrame ?: sc.orderedFrames().firstOrNull()
+                val frameStrokes = curFrame?.layerDrawings?.get(layerId).orEmpty()
+                val frameShapes = curFrame?.layerShapes?.get(layerId).orEmpty()
+                val combinedStrokes = if (frameStrokes.isNotEmpty()) frameStrokes else layer.sceneStrokes
+                val combinedShapes = if (frameShapes.isNotEmpty()) frameShapes else layer.sceneShapes
+                sc.copy(
+                    layers = sc.layers.map { l ->
+                        if (l.id == layerId) l.copy(isStatic = true, sceneStrokes = combinedStrokes, sceneShapes = combinedShapes) else l
+                    }
+                )
+            } else {
+                val strokes = layer.sceneStrokes
+                val shapes = layer.sceneShapes
+                sc.copy(
+                    layers = sc.layers.map { l ->
+                        if (l.id == layerId) l.copy(isStatic = false, sceneStrokes = emptyList(), sceneShapes = emptyList()) else l
+                    },
+                    frames = sc.frames.map { f ->
+                        if (f.id == firstFrameId) {
+                            val existingStrokes = f.layerDrawings[layerId].orEmpty()
+                            val existingShapes = f.layerShapes[layerId].orEmpty()
+                            f.copy(
+                                layerDrawings = f.layerDrawings + (layerId to (if (existingStrokes.isEmpty()) strokes else existingStrokes)),
+                                layerShapes = f.layerShapes + (layerId to (if (existingShapes.isEmpty()) shapes else existingShapes))
+                            )
+                        } else f
+                    }
+                )
+            }
+        }
+        showToast(if (newIsStatic) "Layer '${layer.name}' is now Static (holds all frames)" else "Layer '${layer.name}' is now Animated (frame-by-frame cels)")
     }
 
     fun renameLayer(layerId: String, name: String) {
@@ -1684,13 +1755,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun ensurePoseTransformAnchor(layerId: String): PoseTransformAnchor? {
         val st = _uiState.value
-        val frameHasPoseOverride = st.selectedFrame?.layerPoses?.containsKey(layerId) == true
-        val frameKey = if (st.activeMode == StudioMode.DRAW_FRAMES || frameHasPoseOverride) st.selectedFrame?.id else null
+        val layer = st.activeScene?.layers?.find { it.id == layerId } ?: return null
+        val frameKey = if (!layer.effectiveIsStatic) st.selectedFrame?.id else null
         val existing = poseTransformAnchor
         if (existing != null && existing.layerId == layerId && existing.frameId == frameKey) {
             return existing
         }
-        val layer = st.activeScene?.layers?.find { it.id == layerId } ?: return null
         val pose = st.activePoseFor(layer) ?: return null
         if (pose.joints.isEmpty()) return null
         val (cx, cy) = PoseGeometry.computeCenter(pose.joints)
@@ -1731,8 +1801,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val proj = st.project ?: return
         val defaultJoints = defaultStickmanJoints(proj.canvasWidth / 2f, proj.canvasHeight / 2f)
         val targetFrameId = st.selectedFrame?.id
-        val frameHasPoseOverride = st.selectedFrame?.layerPoses?.containsKey(layerId) == true
-        val editFramePose = targetFrameId != null && (st.activeMode == StudioMode.DRAW_FRAMES || frameHasPoseOverride)
+        val layerObj = st.activeScene?.layers?.find { it.id == layerId }
+        val editFramePose = targetFrameId != null && layerObj?.effectiveIsStatic != true
 
         mutateActiveScene(recordUndo = recordUndo) { scene ->
             val layerBasePose = scene.layers.find { it.id == layerId }?.skeletonPose
@@ -2084,19 +2154,37 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addBlankFrameAfterSelected() {
+        playbackJob?.cancel()
         val state = _uiState.value
         val scene = state.activeScene ?: return
+        val fps = state.project?.fps ?: 12
         val res = TimelineEngine.addBlankFrameAfter(scene.frames, state.selectedFrameId)
         mutateActiveScene { it.copy(frames = res.frames) }
-        _uiState.update { it.copy(selectedFrameId = res.selectedFrameId) }
+        val updatedScene = _uiState.value.activeScene ?: scene.copy(frames = res.frames)
+        _uiState.update {
+            it.copy(
+                selectedFrameId = res.selectedFrameId,
+                playheadTimeMs = frameStartTimeMs(updatedScene, fps, res.selectedFrameId),
+                isPlaying = false
+            )
+        }
     }
 
     fun duplicateSelectedFrame() {
+        playbackJob?.cancel()
         val state = _uiState.value
         val scene = state.activeScene ?: return
+        val fps = state.project?.fps ?: 12
         val res = TimelineEngine.duplicateFrameAfter(scene.frames, state.selectedFrameId)
         mutateActiveScene { it.copy(frames = res.frames) }
-        _uiState.update { it.copy(selectedFrameId = res.selectedFrameId) }
+        val updatedScene = _uiState.value.activeScene ?: scene.copy(frames = res.frames)
+        _uiState.update {
+            it.copy(
+                selectedFrameId = res.selectedFrameId,
+                playheadTimeMs = frameStartTimeMs(updatedScene, fps, res.selectedFrameId),
+                isPlaying = false
+            )
+        }
     }
 
     fun deleteSelectedFrame() {
@@ -2117,6 +2205,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val frameId = _uiState.value.selectedFrame?.id ?: return
         mutateActiveScene { sc ->
             sc.copy(frames = TimelineEngine.setExposure(sc.frames, frameId, exposure))
+        }
+    }
+
+    fun setSelectedLayerExposure(exposure: Int) {
+        val frameId = _uiState.value.selectedFrame?.id ?: return
+        val layerId = _uiState.value.selectedLayerId
+        mutateActiveScene { sc ->
+            sc.copy(frames = TimelineEngine.setLayerExposure(sc.frames, frameId, layerId, exposure))
         }
     }
 

@@ -51,6 +51,7 @@ object SampleProjects {
             id = UUID.randomUUID().toString(),
             name = "Background",
             category = LayerCategory.BACKGROUND,
+            isStatic = true,
             orderIndex = 0,
             semantic = SemanticInfo(
                 whatIsIt = "",
@@ -61,6 +62,7 @@ object SampleProjects {
             id = UUID.randomUUID().toString(),
             name = "Main Sketch",
             category = LayerCategory.CHARACTER,
+            isStatic = false,
             orderIndex = 1
         )
         val frame1 = AnimationFrame(

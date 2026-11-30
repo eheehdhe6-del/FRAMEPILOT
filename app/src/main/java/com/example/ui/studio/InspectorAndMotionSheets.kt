@@ -656,13 +656,12 @@ fun PoseEditorPanel(
 
     val canvasW = project.canvasWidth.toFloat().coerceAtLeast(100f)
     val canvasH = project.canvasHeight.toFloat().coerceAtLeast(100f)
-    val isEditingFramePose = state.activeMode == com.example.domain.model.StudioMode.DRAW_FRAMES ||
-        state.selectedFrame?.layerPoses?.containsKey(layer.id) == true
+    val isEditingFramePose = !layer.effectiveIsStatic && state.selectedFrame != null
     val frameSubtitle = if (isEditingFramePose) {
         val frames = state.activeScene?.orderedFrames().orEmpty()
         val fIdx = frames.indexOfFirst { it.id == state.selectedFrameId }.coerceAtLeast(0)
         " · Frame ${fIdx + 1}"
-    } else ""
+    } else " · Whole Scene"
     val unboundArtCount = layer.sceneShapes.count { it.rigAttachment == null } +
         layer.sceneStrokes.count { it.rigAttachment == null }
 
@@ -680,7 +679,8 @@ fun PoseEditorPanel(
                 .fillMaxWidth()
                 .heightIn(max = maxPanelHeight)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Roomy Header: Title + Reset + Done
@@ -1279,7 +1279,7 @@ fun ScenePlannerSheet(
                 }
             }
 
-            // Connected Whole-Scene Workflow & Manual Fade / Merge Tools
+            // Scene Transition Cuts & Combine Tools
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = StudioMintSoft.copy(alpha = 0.5f),
@@ -1290,26 +1290,7 @@ fun ScenePlannerSheet(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Whole Connected Scenes", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Scrub the full reel, ghost adjacent scene cuts, or merge scenes into one continuous editable timeline.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = InkSlate
-                            )
-                        }
-                        Switch(
-                            checked = state.connectedScenesMode,
-                            onCheckedChange = { viewModel.toggleConnectedScenesMode() },
-                            modifier = Modifier.testTag("planner_connected_mode_toggle")
-                        )
-                    }
-
+                    Text("Scene Fades & Combine", style = MaterialTheme.typography.titleSmall)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

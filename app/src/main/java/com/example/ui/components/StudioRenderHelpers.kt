@@ -83,7 +83,8 @@ fun DrawScope.renderSceneDocument(
     highlightedPoseJoint: String? = null,
     highlightWholePose: Boolean = false,
     ghostPrevScene: Pair<Scene, AnimationFrame?>? = null,
-    ghostNextScene: Pair<Scene, AnimationFrame?>? = null
+    ghostNextScene: Pair<Scene, AnimationFrame?>? = null,
+    previousFrame2: AnimationFrame? = null
 ) {
     val w = project.canvasWidth.toFloat().coerceAtLeast(1f)
     val h = project.canvasHeight.toFloat().coerceAtLeast(1f)
@@ -113,76 +114,36 @@ fun DrawScope.renderSceneDocument(
 
     val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, activeFrame)
 
-    // 2. Onion skin (previous = soft coral tint, next = soft sky blue tint)
-    if (onionSkinEnabled && evaluateMotionAtMs == null) {
-        if (previousFrame != null) {
-            val prevPoses = RigEngine.buildActivePosesByLayer(scene, previousFrame)
-            scene.orderedLayers().filter { it.visible }.forEach { layer ->
-                if (previousFrame.layerPoses[layer.id] != null) {
-                    layer.sceneShapes.filter { it.rigAttachment != null }.forEach { shape ->
-                        val target = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, prevPoses)
-                        val def = RigEngine.deformShape(shape, target)
-                        drawShapeItem(def.copy(strokeColorHex = "#FF6B5B", fillColorHex = if (def.filled) "#FF6B5B" else null, opacity = 0.18f))
-                    }
-                    layer.sceneStrokes.filter { it.rigAttachment != null }.forEach { stroke ->
-                        val target = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, prevPoses)
-                        val def = RigEngine.deformStroke(stroke, target, project.canvasWidth, project.canvasHeight)
-                        drawStrokeItem(def.copy(colorHex = "#FF6B5B", opacity = 0.22f))
-                    }
-                }
-                previousFrame.layerDrawings[layer.id].orEmpty().forEach { stroke ->
-                    val target = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, prevPoses)
-                    val def = RigEngine.deformStroke(stroke, target, project.canvasWidth, project.canvasHeight)
-                    drawStrokeItem(def.copy(colorHex = "#FF6B5B", opacity = 0.25f))
-                }
-            }
-        } else if (ghostPrevScene != null) {
+    // Cross-scene ghosts live beneath the current scene's layers so incoming/outgoing cuts frame cleanly
+    if (onionSkinEnabled) {
+        if (previousFrame == null && ghostPrevScene != null) {
             val (gScene, gFrame) = ghostPrevScene
-            val prevPoses = RigEngine.buildActivePosesByLayer(gScene, gFrame)
-            gScene.orderedLayers().filter { it.visible }.forEach { layer ->
-                layer.sceneShapes.forEach { shape ->
-                    val def = RigEngine.deformShape(shape, RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, prevPoses))
-                    drawShapeItem(def.copy(strokeColorHex = "#FF6B5B", fillColorHex = if (def.filled) "#FF6B5B" else null, opacity = 0.14f))
-                }
-                (layer.sceneStrokes + gFrame?.layerDrawings?.get(layer.id).orEmpty()).forEach { stroke ->
-                    val def = RigEngine.deformStroke(stroke, RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, prevPoses), project.canvasWidth, project.canvasHeight)
-                    drawStrokeItem(def.copy(colorHex = "#FF6B5B", opacity = 0.18f))
-                }
+            gScene.orderedLayers().filter { it.visible }.forEach { gLayer ->
+                drawLayerOnionGhost(
+                    project = project,
+                    sourceScene = gScene,
+                    layer = gLayer,
+                    ghostFrame = gFrame,
+                    activePose = activePosesByLayer[gLayer.id],
+                    tintHex = "#E11D48",
+                    alphaFactor = 0.85f,
+                    isCrossScene = true
+                )
             }
         }
-        if (nextFrame != null) {
-            val nextPoses = RigEngine.buildActivePosesByLayer(scene, nextFrame)
-            scene.orderedLayers().filter { it.visible }.forEach { layer ->
-                if (nextFrame.layerPoses[layer.id] != null) {
-                    layer.sceneShapes.filter { it.rigAttachment != null }.forEach { shape ->
-                        val target = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, nextPoses)
-                        val def = RigEngine.deformShape(shape, target)
-                        drawShapeItem(def.copy(strokeColorHex = "#3E9BFF", fillColorHex = if (def.filled) "#3E9BFF" else null, opacity = 0.16f))
-                    }
-                    layer.sceneStrokes.filter { it.rigAttachment != null }.forEach { stroke ->
-                        val target = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, nextPoses)
-                        val def = RigEngine.deformStroke(stroke, target, project.canvasWidth, project.canvasHeight)
-                        drawStrokeItem(def.copy(colorHex = "#3E9BFF", opacity = 0.20f))
-                    }
-                }
-                nextFrame.layerDrawings[layer.id].orEmpty().forEach { stroke ->
-                    val target = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, nextPoses)
-                    val def = RigEngine.deformStroke(stroke, target, project.canvasWidth, project.canvasHeight)
-                    drawStrokeItem(def.copy(colorHex = "#3E9BFF", opacity = 0.22f))
-                }
-            }
-        } else if (ghostNextScene != null) {
+        if (nextFrame == null && ghostNextScene != null) {
             val (gScene, gFrame) = ghostNextScene
-            val nextPoses = RigEngine.buildActivePosesByLayer(gScene, gFrame)
-            gScene.orderedLayers().filter { it.visible }.forEach { layer ->
-                layer.sceneShapes.forEach { shape ->
-                    val def = RigEngine.deformShape(shape, RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, nextPoses))
-                    drawShapeItem(def.copy(strokeColorHex = "#3E9BFF", fillColorHex = if (def.filled) "#3E9BFF" else null, opacity = 0.14f))
-                }
-                (layer.sceneStrokes + gFrame?.layerDrawings?.get(layer.id).orEmpty()).forEach { stroke ->
-                    val def = RigEngine.deformStroke(stroke, RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, nextPoses), project.canvasWidth, project.canvasHeight)
-                    drawStrokeItem(def.copy(colorHex = "#3E9BFF", opacity = 0.18f))
-                }
+            gScene.orderedLayers().filter { it.visible }.forEach { gLayer ->
+                drawLayerOnionGhost(
+                    project = project,
+                    sourceScene = gScene,
+                    layer = gLayer,
+                    ghostFrame = gFrame,
+                    activePose = activePosesByLayer[gLayer.id],
+                    tintHex = "#2563EB",
+                    alphaFactor = 0.80f,
+                    isCrossScene = true
+                )
             }
         }
     }
@@ -241,18 +202,28 @@ fun DrawScope.renderSceneDocument(
         }) {
             val layerAlpha = (layer.opacity * combinedMotion.opacity).coerceIn(0f, 1f)
 
-            val deformedShapes = layer.sceneShapes.map { shape ->
-                val targetPose = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, activePosesByLayer)
-                RigEngine.deformShape(shape, targetPose)
-            }
+            val isStaticLayer = layer.effectiveIsStatic
+            val isFirstFrame = activeFrame == null || activeFrame.id == scene.orderedFrames().firstOrNull()?.id
+
+            val deformedShapes = if (isStaticLayer || (isFirstFrame && activeFrame?.layerShapes?.get(layer.id).isNullOrEmpty())) {
+                layer.sceneShapes.map { shape ->
+                    val targetPose = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, activePosesByLayer)
+                    RigEngine.deformShape(shape, targetPose)
+                }
+            } else emptyList()
+
             val deformedFrameShapes = activeFrame?.layerShapes?.get(layer.id).orEmpty().map { shape ->
                 val targetPose = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, activePosesByLayer)
                 RigEngine.deformShape(shape, targetPose)
             }
-            val deformedStrokes = layer.sceneStrokes.map { stroke ->
-                val targetPose = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, activePosesByLayer)
-                RigEngine.deformStroke(stroke, targetPose, project.canvasWidth, project.canvasHeight)
-            }
+
+            val deformedStrokes = if (isStaticLayer || (isFirstFrame && activeFrame?.layerDrawings?.get(layer.id).isNullOrEmpty())) {
+                layer.sceneStrokes.map { stroke ->
+                    val targetPose = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, activePosesByLayer)
+                    RigEngine.deformStroke(stroke, targetPose, project.canvasWidth, project.canvasHeight)
+                }
+            } else emptyList()
+
             val deformedFrameStrokes = activeFrame?.layerDrawings?.get(layer.id).orEmpty().map { stroke ->
                 val targetPose = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, activePosesByLayer)
                 RigEngine.deformStroke(stroke, targetPose, project.canvasWidth, project.canvasHeight)
@@ -273,20 +244,95 @@ fun DrawScope.renderSceneDocument(
                 drawPath(path = mPath, color = mColor)
                 drawPath(path = mPath, color = Color(0xFF22242C).copy(alpha = layerAlpha), style = Stroke(width = 6f))
             } else {
-                // Scene persistent shapes
+                // Scene persistent shapes (static layers or initial cel)
                 deformedShapes.forEach { shape ->
                     drawShapeItem(shape, layerAlpha, isSelected = shape.id in selectedShapeIds)
+                }
+            }
+
+            // Scene persistent strokes (static layers or initial cel)
+            deformedStrokes.forEach { stroke ->
+                drawStrokeItem(stroke, layerAlpha, isSelected = stroke.id in selectedStrokeIds)
+            }
+
+            // Per-layer Onion Skin Ghosts (only for active animated layers; static layers hold continuously)
+            if (onionSkinEnabled && !isStaticLayer) {
+                if (previousFrame2 != null) {
+                    drawLayerOnionGhost(
+                        project = project,
+                        sourceScene = scene,
+                        layer = layer,
+                        ghostFrame = previousFrame2,
+                        activePose = activePosesByLayer[layer.id],
+                        tintHex = "#E11D48",
+                        alphaFactor = 0.48f,
+                        isCrossScene = false
+                    )
+                }
+                if (previousFrame != null) {
+                    drawLayerOnionGhost(
+                        project = project,
+                        sourceScene = scene,
+                        layer = layer,
+                        ghostFrame = previousFrame,
+                        activePose = activePosesByLayer[layer.id],
+                        tintHex = "#E11D48",
+                        alphaFactor = 1f,
+                        isCrossScene = false
+                    )
+                } else if (evaluateMotionAtMs != null && evaluateMotionAtMs > 0L && layerTracks.isNotEmpty()) {
+                    val prevTimeMs = (evaluateMotionAtMs - 300L).coerceAtLeast(0L)
+                    val prevMotion = combineMotions(
+                        layerTracks.map { tr ->
+                            MotionEvaluator.evaluateTrack(
+                                track = tr,
+                                timeMs = prevTimeMs,
+                                canvasWidth = project.canvasWidth,
+                                canvasHeight = project.canvasHeight,
+                                targetCenters = layerCenters,
+                                selfCenter = layerCenters[layer.id]
+                            )
+                        }
+                    )
+                    // Offset motion ghost relative to current layer transform
+                    withTransform({
+                        translate(prevMotion.offsetX - combinedMotion.offsetX, prevMotion.offsetY - combinedMotion.offsetY)
+                        rotate(prevMotion.rotationDeg - combinedMotion.rotationDeg, pivot = Offset(center.first, center.second))
+                        val rx = (prevMotion.scaleX / combinedMotion.scaleX.coerceAtLeast(0.05f)).coerceIn(0.2f, 4f)
+                        val ry = (prevMotion.scaleY / combinedMotion.scaleY.coerceAtLeast(0.05f)).coerceIn(0.2f, 4f)
+                        scale(rx, ry, pivot = Offset(center.first, center.second))
+                    }) {
+                        deformedShapes.forEach { shape ->
+                            drawShapeItem(shape.copy(strokeColorHex = "#E11D48", fillColorHex = if (shape.filled) "#E11D48" else null, opacity = 0.24f))
+                        }
+                        (deformedStrokes + deformedFrameStrokes).forEach { stroke ->
+                            drawStrokeItem(
+                                stroke.copy(
+                                    colorHex = "#E11D48",
+                                    fillColorHex = if (stroke.isFilledLoop) "#E11D48" else null,
+                                    opacity = 0.28f
+                                )
+                            )
+                        }
+                    }
+                }
+                if (nextFrame != null) {
+                    drawLayerOnionGhost(
+                        project = project,
+                        sourceScene = scene,
+                        layer = layer,
+                        ghostFrame = nextFrame,
+                        activePose = activePosesByLayer[layer.id],
+                        tintHex = "#2563EB",
+                        alphaFactor = 0.90f,
+                        isCrossScene = false
+                    )
                 }
             }
 
             // Frame-specific shapes
             deformedFrameShapes.forEach { shape ->
                 drawShapeItem(shape, layerAlpha, isSelected = shape.id in selectedShapeIds)
-            }
-
-            // Scene persistent strokes
-            deformedStrokes.forEach { stroke ->
-                drawStrokeItem(stroke, layerAlpha, isSelected = stroke.id in selectedStrokeIds)
             }
 
             // Frame-specific strokes
@@ -687,6 +733,109 @@ private val POSE_BONES = listOf(
     "hip" to "rightKnee",
     "rightKnee" to "rightFoot"
 )
+
+private fun DrawScope.drawLayerOnionGhost(
+    project: FramePilotProject,
+    sourceScene: Scene,
+    layer: Layer,
+    ghostFrame: AnimationFrame?,
+    activePose: SkeletonPose?,
+    tintHex: String,
+    alphaFactor: Float,
+    isCrossScene: Boolean
+) {
+    if (layer.effectiveIsStatic && !isCrossScene) return
+    val posesByLayer = RigEngine.buildActivePosesByLayer(sourceScene, ghostFrame)
+    val ghostPose = posesByLayer[layer.id]
+    val hasPoseOverride = ghostFrame?.layerPoses?.get(layer.id) != null
+    val poseDiffers = ghostPose != null && activePose != null && ghostPose != activePose
+    val shapeOpacity = (0.30f * alphaFactor).coerceIn(0.10f, 0.50f)
+    val strokeOpacity = (0.38f * alphaFactor).coerceIn(0.12f, 0.55f)
+
+    if (isCrossScene || hasPoseOverride || poseDiffers) {
+        layer.sceneShapes.forEach { shape ->
+            val target = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, posesByLayer)
+            val def = RigEngine.deformShape(shape, target)
+            drawShapeItem(
+                def.copy(
+                    strokeColorHex = tintHex,
+                    fillColorHex = if (def.filled) tintHex else null,
+                    opacity = shapeOpacity
+                )
+            )
+        }
+        layer.sceneStrokes.forEach { stroke ->
+            val target = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, posesByLayer)
+            val def = RigEngine.deformStroke(stroke, target, project.canvasWidth, project.canvasHeight)
+            drawStrokeItem(
+                def.copy(
+                    colorHex = tintHex,
+                    fillColorHex = if (def.isFilledLoop) tintHex else null,
+                    opacity = strokeOpacity
+                )
+            )
+        }
+    }
+    ghostFrame?.layerShapes?.get(layer.id).orEmpty().forEach { shape ->
+        val target = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, posesByLayer)
+        val def = RigEngine.deformShape(shape, target)
+        drawShapeItem(
+            def.copy(
+                strokeColorHex = tintHex,
+                fillColorHex = if (def.filled) tintHex else null,
+                opacity = shapeOpacity
+            )
+        )
+    }
+    ghostFrame?.layerDrawings?.get(layer.id).orEmpty().forEach { stroke ->
+        val target = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, posesByLayer)
+        val def = RigEngine.deformStroke(stroke, target, project.canvasWidth, project.canvasHeight)
+        drawStrokeItem(
+            def.copy(
+                colorHex = tintHex,
+                fillColorHex = if (def.isFilledLoop) tintHex else null,
+                opacity = strokeOpacity
+            )
+        )
+    }
+    val skeletonToDraw = ghostFrame?.layerPoses?.get(layer.id)
+        ?: if (isCrossScene || poseDiffers) layer.skeletonPose else null
+    if (skeletonToDraw != null) {
+        drawGhostSkeletonPose(
+            pose = skeletonToDraw,
+            tintColor = parseHexColor(tintHex, Color(0xFFE11D48)),
+            alpha = (0.34f * alphaFactor).coerceIn(0.12f, 0.50f)
+        )
+    }
+}
+
+private fun DrawScope.drawGhostSkeletonPose(
+    pose: SkeletonPose,
+    tintColor: Color,
+    alpha: Float
+) {
+    val boneColor = tintColor.copy(alpha = alpha)
+    val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+    POSE_BONES.forEach { (from, to) ->
+        val p1 = pose.joints[from] ?: return@forEach
+        val p2 = pose.joints[to] ?: return@forEach
+        drawLine(
+            color = boneColor,
+            start = Offset(p1.x, p1.y),
+            end = Offset(p2.x, p2.y),
+            strokeWidth = 4f,
+            cap = StrokeCap.Round,
+            pathEffect = dash
+        )
+    }
+    pose.joints.values.forEach { pt ->
+        drawCircle(
+            color = boneColor,
+            radius = 7f,
+            center = Offset(pt.x, pt.y)
+        )
+    }
+}
 
 fun DrawScope.drawSkeletonPose(
     pose: SkeletonPose,

@@ -19,9 +19,8 @@ enum class AspectRatioPreset(
 }
 
 enum class StudioMode(val label: String, val subtitle: String) {
-    SCENE_LAYOUT("Scene Layout", "Compose characters, props & backgrounds"),
-    DRAW_FRAMES("Draw Frames", "Draw frame-by-frame sequences"),
-    MOTION_STUDIO("Motion Studio", "Animate movement, paths, morphs & camera")
+    DRAW_FRAMES("Draw & Frames", "Draw cels, static layers & poses"),
+    MOTION_STUDIO("Motion & Camera", "Keyframed motion paths & camera")
 }
 
 enum class DrawingTool(val label: String) {
@@ -233,13 +232,16 @@ data class Layer(
     val visible: Boolean = true,
     val locked: Boolean = false,
     val opacity: Float = 1f,
+    val isStatic: Boolean = false,
     val semantic: SemanticInfo = SemanticInfo(),
     val sceneStrokes: List<DrawingStroke> = emptyList(),
     val sceneShapes: List<SceneShape> = emptyList(),
     val sceneTexts: List<SceneText> = emptyList(),
     val skeletonPose: SkeletonPose? = null,
     val groups: List<ElementGroup> = emptyList()
-)
+) {
+    val effectiveIsStatic: Boolean get() = isStatic || category == LayerCategory.BACKGROUND
+}
 
 @JsonClass(generateAdapter = true)
 data class StrokePoint(
@@ -343,8 +345,11 @@ data class AnimationFrame(
     val note: String = "",
     val layerDrawings: Map<String, List<DrawingStroke>> = emptyMap(),
     val layerShapes: Map<String, List<SceneShape>> = emptyMap(),
-    val layerPoses: Map<String, SkeletonPose> = emptyMap()
-)
+    val layerPoses: Map<String, SkeletonPose> = emptyMap(),
+    val layerExposures: Map<String, Int> = emptyMap()
+) {
+    fun exposureForLayer(layerId: String): Int = layerExposures[layerId] ?: exposureFrames.coerceAtLeast(1)
+}
 
 @JsonClass(generateAdapter = true)
 data class OrbitConfig(

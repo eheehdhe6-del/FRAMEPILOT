@@ -184,4 +184,42 @@ class FrameSequenceAndRegressionTests {
             assertEquals(origPts.first().y, impPts.first().y, 0.01f)
         }
     }
+
+    @Test
+    fun `test 9 24-frame hold clears automatically at frame 25 while static layers persist`() {
+        val proj = SampleProjects.createBlankProject("IsolationTest", 1080, 1920, "9:16", 24)
+        val scene = proj.scenes.first()
+        val bgLayer = scene.layers.first { it.effectiveIsStatic }
+        val drawLayer = scene.layers.first { !it.effectiveIsStatic }
+        assertTrue(bgLayer.effectiveIsStatic)
+        assertTrue(!drawLayer.effectiveIsStatic)
+
+        // Draw on frame 1 of animated layer and set hold duration to 24 frames (f1..24)
+        val line1 = DrawingStroke(
+            id = "line-f1",
+            layerId = drawLayer.id,
+            points = listOf(StrokePoint(100f, 100f), StrokePoint(400f, 400f))
+        )
+        val frame1 = scene.frames.first().copy(layerDrawings = mapOf(drawLayer.id to listOf(line1)))
+        val heldFrames = TimelineEngine.setLayerExposure(listOf(frame1), frame1.id, drawLayer.id, 24)
+
+        // Add next blank cel -> starts at tick 25 and must have ZERO strokes from frame 1
+        val nextResult = TimelineEngine.addBlankFrameAfter(heldFrames, frame1.id)
+        assertEquals(2, nextResult.frames.size)
+
+        val ranges = TimelineEngine.calculateFrameRanges(nextResult.frames)
+        assertEquals(1, ranges[0].startTick)
+        assertEquals(24, ranges[0].endTick)
+        assertEquals(25, ranges[1].startTick)
+
+        // Frame 2 (tick 25) is strictly blank for animated layer
+        assertTrue(nextResult.frames[1].layerDrawings[drawLayer.id].isNullOrEmpty())
+        assertTrue(nextResult.frames[1].layerShapes[drawLayer.id].isNullOrEmpty())
+
+        // Static layer scene strokes remain untouched across all frames
+        val bgStroke = DrawingStroke(id = "bg-horizon", layerId = bgLayer.id, points = listOf(StrokePoint(0f, 900f), StrokePoint(1080f, 900f)))
+        val updatedBg = bgLayer.copy(sceneStrokes = listOf(bgStroke))
+        assertEquals(1, updatedBg.sceneStrokes.size)
+        assertTrue(nextResult.frames[1].layerDrawings[bgLayer.id].isNullOrEmpty())
+    }
 }

@@ -13,13 +13,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -62,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -120,26 +126,34 @@ fun ProjectLibraryScreen(
         }
     }
 
+    val navInsets = WindowInsets.navigationBars.asPaddingValues()
+    val layoutDirection = LocalLayoutDirection.current
+
     Scaffold(
         containerColor = PaperCream,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { innerPadding ->
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            SnackbarHost(
+                snackbarHostState,
+                modifier = Modifier.navigationBarsPadding()
+            )
+        }
+    ) { _ ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Studio Header
+            // Edge-to-Edge Studio Hero Header (gradient bleeds seamlessly behind status bar)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(StudioCoralSoft.copy(alpha = 0.55f), PaperCream)
+                            colors = listOf(StudioCoralSoft.copy(alpha = 0.62f), PaperCream)
                         )
                     )
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
@@ -273,13 +287,17 @@ fun ProjectLibraryScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 280.dp),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                    columns = GridCells.Adaptive(minSize = 272.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp + navInsets.calculateStartPadding(layoutDirection),
+                        end = 16.dp + navInsets.calculateEndPadding(layoutDirection),
+                        top = 6.dp,
+                        bottom = 24.dp + navInsets.calculateBottomPadding()
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier
                         .fillMaxSize()
-                        .navigationBarsPadding()
                         .testTag("library_projects_grid")
                 ) {
                     items(state.projects, key = { it.id }) { summary ->
@@ -363,22 +381,22 @@ private fun ProjectCard(
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         color = PaperSheet,
-        border = BorderStroke(1.dp, PaperBorder),
-        shadowElevation = 2.dp,
+        border = BorderStroke(0.75.dp, PaperBorder),
+        shadowElevation = 4.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)
             .testTag("project_card_${summary.id}")
     ) {
         Column {
-            // Live Artwork Thumbnail
+            // Live Artwork Gallery Thumbnail
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
-                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                    .height(176.dp)
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                     .background(PaperLinen)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {

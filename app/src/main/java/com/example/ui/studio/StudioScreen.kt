@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.Create
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.FormatColorFill
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Gesture
@@ -55,6 +58,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -106,13 +110,13 @@ import com.example.ui.theme.StudioSwatches
 private val TUTORIAL_TIPS = listOf(
     "1/10 · Welcome! Pick a color dot below and draw directly on the warm paper canvas.",
     "2/10 · Sketch a simple character or stick figure using Pen or Brush.",
-    "3/10 · Give your scene a world: tap More -> Backdrop to set sky, ground, or photo.",
-    "4/10 · Tap Layers in the bottom bar to separate Characters, Props, and Backgrounds.",
-    "5/10 · Switch to 'Draw Frames' above, then tap 'Blank +' to add your next cel.",
+    "3/10 · Give your scene a world: tap Layers -> Backdrop to set sky, ground, or photo.",
+    "4/10 · Mark layers Static (holds scene) or Animated (per-frame cels) in Layers.",
+    "5/10 · Tap 'Blank +' in the timeline to add a clean new cel after hold frames.",
     "6/10 · Tap 'Duplicate' on a frame to copy your drawing and adjust the pose.",
-    "7/10 · Tap Play to preview frames left-to-right (with Onion Skin ghosting!).",
-    "8/10 · Switch to 'Motion Studio' -> '+ Motion' to orbit, bounce, morph, or draw a path.",
-    "9/10 · Tap the sparkles icon (AI Describe) so text-only OpenCode understands your art.",
+    "7/10 · Tap Play to preview frames left-to-right (use the HUD Eye/Flip icon for Onion Skin!).",
+    "8/10 · Switch to 'Motion & Camera' -> '+ Motion' to orbit, bounce, morph, or draw a path.",
+    "9/10 · Tap 'AI Note' so text-only OpenCode understands your art and timing.",
     "10/10 · Tap Export in the top bar to generate your complete OpenCode package!"
 )
 
@@ -172,105 +176,123 @@ fun StudioScreen(
 
     Scaffold(
         containerColor = if (state.isCanvasFullscreen) PaperLinen else PaperCream,
-        contentWindowInsets = if (state.isCanvasFullscreen) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
-        snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { innerPadding ->
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            SnackbarHost(
+                snackbarHostState,
+                modifier = Modifier.navigationBarsPadding()
+            )
+        }
+    ) { _ ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
+            modifier = Modifier.fillMaxSize()
         ) {
             if (!state.isCanvasFullscreen) {
-                // 1. Top Studio Toolbar
-                StudioTopBar(
-                    state = state,
-                    onBack = {
-                        viewModel.flushSave()
-                        onBackToLibrary()
-                    },
-                    onOpenPlanner = { viewModel.openSheet(StudioSheet.SCENE_PLANNER) },
-                    onUndo = { viewModel.undo() },
-                    onRedo = { viewModel.redo() },
-                    onExport = {
-                        viewModel.flushSave()
-                        state.project?.id?.let(onOpenExport)
-                    },
-                    showMoreMenu = showMoreMenu,
-                    onToggleMoreMenu = { showMoreMenu = it },
-                    onOpenAiDescribe = { viewModel.openSheet(StudioSheet.AI_INSPECTOR) },
-                    onOpenBackdrop = { viewModel.openSheet(StudioSheet.BACKGROUND) },
-                    onOpenMotion = { viewModel.openSheet(StudioSheet.MOTION_ACTION) },
-                    onToggleFullscreen = { viewModel.toggleCanvasFullscreen() },
-                    onToggleAdvanced = { viewModel.toggleAdvancedMode() },
-                    onClearLayer = { viewModel.clearActiveLayerOrFrame() },
-                    onRequestClearAll = { showClearConfirmDialog = true },
-                    onRenameProject = { showRenameDialog = true },
-                    onReplayTutorial = { viewModel.startTutorial() }
-                )
-
-                // 2. Mode Switcher (Scene Layout | Draw Frames | Motion Studio)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(PaperCream)
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                // Unified Edge-to-Edge Studio Header (bleeds behind status bar like iPadOS)
+                Surface(
+                    color = PaperSheet,
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = PaperLinen,
-                        border = BorderStroke(1.dp, PaperBorder),
-                        modifier = Modifier.weight(1f)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .displayCutoutPadding()
                     ) {
+                        StudioTopBar(
+                            state = state,
+                            onBack = {
+                                viewModel.flushSave()
+                                onBackToLibrary()
+                            },
+                            onOpenPlanner = { viewModel.openSheet(StudioSheet.SCENE_PLANNER) },
+                            onUndo = { viewModel.undo() },
+                            onRedo = { viewModel.redo() },
+                            onExport = {
+                                viewModel.flushSave()
+                                state.project?.id?.let(onOpenExport)
+                            },
+                            showMoreMenu = showMoreMenu,
+                            onToggleMoreMenu = { showMoreMenu = it },
+                            onOpenAiDescribe = { viewModel.openSheet(StudioSheet.AI_INSPECTOR) },
+                            onOpenBackdrop = { viewModel.openSheet(StudioSheet.BACKGROUND) },
+                            onOpenMotion = { viewModel.openSheet(StudioSheet.MOTION_ACTION) },
+                            onToggleFullscreen = { viewModel.toggleCanvasFullscreen() },
+                            onToggleOnionSkin = { viewModel.toggleOnionSkin() },
+                            onToggleAdvanced = { viewModel.toggleAdvancedMode() },
+                            onClearLayer = { viewModel.clearActiveLayerOrFrame() },
+                            onRequestClearAll = { showClearConfirmDialog = true },
+                            onRenameProject = { showRenameDialog = true },
+                            onReplayTutorial = { viewModel.startTutorial() }
+                        )
+
+                        // Integrated Segmented Mode Switcher + AI Note Pill
                         Row(
-                            modifier = Modifier.padding(2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            StudioMode.entries.forEach { mode ->
-                                val selected = state.activeMode == mode
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (selected) PaperSheet else Color.Transparent,
-                                    shadowElevation = if (selected) 1.dp else 0.dp,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { viewModel.setMode(mode) }
-                                        .testTag("mode_tab_${mode.name.lowercase()}")
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = PaperLinen,
+                                border = BorderStroke(0.75.dp, PaperBorder),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Text(
-                                        mode.label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) StudioCoral else InkSlate,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
-                                    )
+                                    StudioMode.entries.forEach { mode ->
+                                        val selected = state.activeMode == mode
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) PaperSheet else Color.Transparent,
+                                            shadowElevation = if (selected) 1.5.dp else 0.dp,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { viewModel.setMode(mode) }
+                                                .testTag("mode_tab_${mode.name.lowercase()}")
+                                        ) {
+                                            Text(
+                                                mode.label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) StudioCoral else InkSlate,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Surface(
+                                shape = CircleShape,
+                                color = StudioLavenderSoft,
+                                border = BorderStroke(0.75.dp, StudioLavender.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .clickable { viewModel.openSheet(StudioSheet.AI_INSPECTOR) }
+                                    .testTag("studio_ai_describe_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = "Describe for AI", tint = StudioLavender, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("AI Note", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = StudioLavender)
                                 }
                             }
                         }
-                    }
 
-                    Spacer(Modifier.width(6.dp))
-
-                    // Quick AI Describe Sparkle pill
-                    Surface(
-                        shape = CircleShape,
-                        color = StudioLavenderSoft,
-                        border = BorderStroke(1.dp, PaperBorder),
-                        modifier = Modifier
-                            .clickable { viewModel.openSheet(StudioSheet.AI_INSPECTOR) }
-                            .testTag("studio_ai_describe_pill")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Describe for AI", tint = StudioLavender, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("AI Note", style = MaterialTheme.typography.labelMedium, color = StudioLavender)
-                        }
+                        HorizontalDivider(thickness = 0.75.dp, color = PaperBorder)
                     }
                 }
 
@@ -279,11 +301,11 @@ fun StudioScreen(
                     val step = state.tutorialStep ?: 0
                     Surface(
                         color = StudioButterSoft,
-                        border = BorderStroke(1.dp, PaperBorder),
+                        border = BorderStroke(0.75.dp, PaperBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
@@ -303,7 +325,7 @@ fun StudioScreen(
                 }
             }
 
-            // 3. Adaptive Main Canvas + Docked Bottom Workspace
+            // 3. Adaptive Main Canvas + Docked Bottom Workspace (flush bottom, zero dead space)
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -319,6 +341,7 @@ fun StudioScreen(
                             .fillMaxWidth()
                     ) {
                         val isWide = maxWidth >= 680.dp
+                        val useVerticalToolRail = maxHeight >= 300.dp
 
                         StudioCanvas(
                             state = state,
@@ -326,22 +349,27 @@ fun StudioScreen(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Floating Tool Dock (hidden during 2D Pose Editor or when tools hidden in Fullscreen)
+                        // Floating Procreate-style Tool Rail (on left edge so canvas bottom stays 100% unobstructed)
                         if (state.activeSheet != StudioSheet.POSE_EDITOR && !(state.isCanvasFullscreen && state.hideToolsInFullscreen)) {
                             val dockInsetsModifier = if (state.isCanvasFullscreen) {
                                 Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
                             } else {
                                 Modifier
                             }
-                            if (isWide) {
+                            if (useVerticalToolRail) {
                                 ToolDockVertical(
                                     state = state,
                                     viewModel = viewModel,
                                     showShapesMenu = showShapesMenu,
                                     onToggleShapes = { showShapesMenu = it },
+                                    compact = !isWide,
                                     modifier = dockInsetsModifier
-                                        .align(Alignment.CenterStart)
-                                        .padding(start = 10.dp)
+                                        .align(Alignment.TopStart)
+                                        .padding(
+                                            start = 8.dp,
+                                            top = if (state.isCanvasFullscreen) 92.dp else 52.dp,
+                                            bottom = 8.dp
+                                        )
                                 )
                             } else {
                                 ToolDockHorizontal(
@@ -363,14 +391,12 @@ fun StudioScreen(
                             state = state,
                             viewModel = viewModel,
                             onDismiss = { viewModel.closeSheet() },
-                            maxPanelHeight = maxPosePanelHeight,
-                            modifier = Modifier.navigationBarsPadding()
+                            maxPanelHeight = maxPosePanelHeight
                         )
                     } else if (!state.isCanvasFullscreen) {
                         TimelinePanel(
                             state = state,
-                            viewModel = viewModel,
-                            modifier = Modifier.navigationBarsPadding()
+                            viewModel = viewModel
                         )
                     }
                 }
@@ -453,6 +479,7 @@ private fun StudioTopBar(
     onOpenBackdrop: () -> Unit,
     onOpenMotion: () -> Unit,
     onToggleFullscreen: () -> Unit,
+    onToggleOnionSkin: () -> Unit,
     onToggleAdvanced: () -> Unit,
     onClearLayer: () -> Unit,
     onRequestClearAll: () -> Unit,
@@ -463,30 +490,30 @@ private fun StudioTopBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(PaperSheet)
-            .padding(horizontal = 4.dp, vertical = 2.dp)
+            .padding(horizontal = 2.dp, vertical = 2.dp)
             .testTag("studio_top_bar"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
             onClick = onBack,
             modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
                 .testTag("studio_back_button")
         ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to library", tint = InkCharcoal)
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to library", tint = InkCharcoal, modifier = Modifier.size(19.dp))
         }
 
         Column(
             modifier = Modifier
                 .weight(1f)
                 .clickable(onClick = onOpenPlanner)
-                .padding(horizontal = 4.dp)
+                .padding(horizontal = 2.dp)
                 .testTag("studio_scene_planner_trigger")
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
                     state.project?.name ?: "FramePilot",
@@ -499,7 +526,7 @@ private fun StudioTopBar(
                     shape = CircleShape,
                     color = if (state.saveStatus == SaveStatus.SAVED) StudioMintSoft else StudioButterSoft,
                     modifier = Modifier
-                        .widthIn(min = 60.dp)
+                        .widthIn(min = 50.dp)
                         .testTag("studio_save_status_pill")
                 ) {
                     Text(
@@ -509,7 +536,7 @@ private fun StudioTopBar(
                         maxLines = 1,
                         softWrap = false,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -534,13 +561,14 @@ private fun StudioTopBar(
             onClick = onUndo,
             enabled = state.canUndo,
             modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
                 .testTag("studio_undo_button")
         ) {
             Icon(
                 Icons.AutoMirrored.Rounded.Undo,
                 contentDescription = "Undo",
-                tint = if (state.canUndo) InkCharcoal else InkSlate.copy(alpha = 0.3f)
+                tint = if (state.canUndo) InkCharcoal else InkSlate.copy(alpha = 0.3f),
+                modifier = Modifier.size(19.dp)
             )
         }
 
@@ -548,31 +576,33 @@ private fun StudioTopBar(
             onClick = onRedo,
             enabled = state.canRedo,
             modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
                 .testTag("studio_redo_button")
         ) {
             Icon(
                 Icons.AutoMirrored.Rounded.Redo,
                 contentDescription = "Redo",
-                tint = if (state.canRedo) InkCharcoal else InkSlate.copy(alpha = 0.3f)
+                tint = if (state.canRedo) InkCharcoal else InkSlate.copy(alpha = 0.3f),
+                modifier = Modifier.size(19.dp)
             )
         }
 
         IconButton(
             onClick = onRequestClearAll,
             modifier = Modifier
-                .size(34.dp)
+                .size(30.dp)
                 .testTag("studio_clear_canvas_button")
         ) {
             Icon(
                 Icons.Rounded.DeleteSweep,
                 contentDescription = "Clear all drawings",
-                tint = MaterialTheme.colorScheme.error
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(19.dp)
             )
         }
 
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             color = StudioCoral,
             modifier = Modifier
                 .padding(start = 2.dp)
@@ -580,12 +610,12 @@ private fun StudioTopBar(
                 .testTag("studio_export_button")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.IosShare, contentDescription = null, tint = PaperSheet, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Export", style = MaterialTheme.typography.labelMedium, color = PaperSheet, maxLines = 1)
+                Icon(Icons.Rounded.IosShare, contentDescription = null, tint = PaperSheet, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(3.dp))
+                Text("Export", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = PaperSheet, maxLines = 1)
             }
         }
 
@@ -593,41 +623,16 @@ private fun StudioTopBar(
             IconButton(
                 onClick = { onToggleMoreMenu(true) },
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(28.dp)
                     .testTag("studio_more_button")
             ) {
-                Icon(Icons.Rounded.MoreVert, contentDescription = "Studio options")
+                Icon(Icons.Rounded.MoreVert, contentDescription = "Studio options", modifier = Modifier.size(19.dp))
             }
             DropdownMenu(expanded = showMoreMenu, onDismissRequest = { onToggleMoreMenu(false) }) {
                 DropdownMenuItem(
-                    text = { Text("Backdrop & Environment") },
-                    leadingIcon = { Icon(Icons.Rounded.Landscape, contentDescription = null) },
-                    onClick = { onToggleMoreMenu(false); onOpenBackdrop() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Add / Edit Motion Track") },
-                    leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
-                    onClick = { onToggleMoreMenu(false); onOpenMotion() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Describe Layer for AI") },
-                    leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = StudioLavender) },
-                    onClick = { onToggleMoreMenu(false); onOpenAiDescribe() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Full Screen Drawing Canvas") },
-                    leadingIcon = { Icon(Icons.Rounded.Fullscreen, contentDescription = null) },
-                    onClick = { onToggleMoreMenu(false); onToggleFullscreen() }
-                )
-                DropdownMenuItem(
-                    text = { Text(if (state.advancedMode) "Switch to Simple Mode" else "Enable Advanced Controls") },
+                    text = { Text("Scene Sequence & Audio") },
                     leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
-                    onClick = { onToggleMoreMenu(false); onToggleAdvanced() }
-                )
-                DropdownMenuItem(
-                    text = { Text("Replay Beginner Tips") },
-                    leadingIcon = { Icon(Icons.Rounded.HelpOutline, contentDescription = null) },
-                    onClick = { onToggleMoreMenu(false); onReplayTutorial() }
+                    onClick = { onToggleMoreMenu(false); onOpenPlanner() }
                 )
                 DropdownMenuItem(
                     text = { Text("Rename Project") },
@@ -635,9 +640,9 @@ private fun StudioTopBar(
                     onClick = { onToggleMoreMenu(false); onRenameProject() }
                 )
                 DropdownMenuItem(
-                    text = { Text("Clear Active Layer / Frame", color = MaterialTheme.colorScheme.error) },
-                    leadingIcon = { Icon(Icons.Rounded.DeleteSweep, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
-                    onClick = { onToggleMoreMenu(false); onClearLayer() }
+                    text = { Text("Replay Beginner Tips") },
+                    leadingIcon = { Icon(Icons.Rounded.HelpOutline, contentDescription = null) },
+                    onClick = { onToggleMoreMenu(false); onReplayTutorial() }
                 )
             }
         }
@@ -784,36 +789,62 @@ private fun ToolDockVertical(
     viewModel: StudioViewModel,
     showShapesMenu: Boolean,
     onToggleShapes: (Boolean) -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = PaperSheet.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, PaperBorder),
-        shadowElevation = 4.dp,
+        shape = RoundedCornerShape(if (compact) 18.dp else 22.dp),
+        color = PaperSheet.copy(alpha = 0.94f),
+        border = BorderStroke(0.75.dp, PaperBorder),
+        shadowElevation = 6.dp,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
-                .padding(6.dp),
+                .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = if (compact) 6.dp else 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)
         ) {
+            // Tactile Color Orb + Brush Size Pill
             Surface(
                 shape = CircleShape,
                 color = parseHexColor(state.brushColorHex),
-                border = BorderStroke(2.dp, PaperBorder),
+                border = BorderStroke(2.dp, PaperSheet),
+                shadowElevation = 2.dp,
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(if (compact) 26.dp else 32.dp)
                     .clickable { viewModel.openSheet(StudioSheet.COLOR_PICKER) }
             ) {}
+            Surface(
+                shape = CircleShape,
+                color = PaperLinen,
+                border = BorderStroke(0.5.dp, PaperBorder),
+                modifier = Modifier
+                    .clickable { viewModel.openSheet(StudioSheet.COLOR_PICKER) }
+                    .testTag("tool_color_size_button")
+            ) {
+                Text(
+                    "${state.brushSize.toInt()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkCharcoal,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+            HorizontalDivider(
+                modifier = Modifier
+                    .width(if (compact) 24.dp else 30.dp)
+                    .padding(vertical = 2.dp),
+                thickness = 0.75.dp,
+                color = PaperBorder
+            )
             PRIMARY_TOOLS.forEach { item ->
                 ToolIconChip(
                     icon = item.icon,
                     label = item.label,
                     selected = state.activeTool == item.tool,
                     tag = "tool_${item.tool.name.lowercase()}",
+                    compact = compact,
                     onClick = { viewModel.setTool(item.tool) }
                 )
             }
@@ -826,6 +857,7 @@ private fun ToolDockVertical(
                     label = "Shape",
                     selected = isShapeSelected,
                     tag = "tool_shapes_menu",
+                    compact = compact,
                     onClick = { onToggleShapes(true) }
                 )
                 ShapesDropdown(
@@ -861,30 +893,37 @@ private fun ToolIconChip(
     label: String,
     selected: Boolean,
     tag: String,
+    compact: Boolean = false,
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (compact) 12.dp else 14.dp),
         color = if (selected) StudioCoralSoft else Color.Transparent,
+        border = if (selected) BorderStroke(0.75.dp, StudioCoral.copy(alpha = 0.35f)) else null,
         modifier = Modifier
             .clickable(onClick = onClick)
             .testTag(tag)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 6.dp else 8.dp,
+                vertical = if (compact) 5.dp else 6.dp
+            ),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 icon,
                 contentDescription = label,
                 tint = if (selected) StudioCoral else InkCharcoal,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(if (compact) 18.dp else 20.dp)
             )
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) StudioCoral else InkSlate
-            )
+            if (!compact) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) StudioCoral else InkSlate
+                )
+            }
         }
     }
 }

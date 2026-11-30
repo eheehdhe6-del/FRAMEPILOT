@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.BackgroundType
 import com.example.domain.model.Layer
@@ -251,7 +252,8 @@ fun LayersSheet(
                                 Text(
                                     "${layer.category.label} · $labelText",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = InkSlate
+                                    color = InkSlate,
+                                    maxLines = 1
                                 )
                             }
                             IconButton(onClick = { viewModel.toggleLayerVisible(layer.id) }, modifier = Modifier.size(36.dp)) {
@@ -277,6 +279,26 @@ fun LayersSheet(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (layer.effectiveIsStatic) StudioSkySoft else StudioCoralSoft.copy(alpha = 0.7f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (layer.effectiveIsStatic) StudioSky.copy(alpha = 0.45f) else StudioCoral.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier
+                                    .clickable { viewModel.toggleLayerStatic(layer.id) }
+                                    .testTag("toggle_static_layer_${layer.id}")
+                            ) {
+                                Text(
+                                    if (layer.effectiveIsStatic) "Static · Holds Scene" else "Animated · Cels",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (layer.effectiveIsStatic) StudioSky else StudioCoral,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
                             IconButton(onClick = { viewModel.moveLayer(layer.id, +1) }, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move layer forward", modifier = Modifier.size(17.dp))
                             }
@@ -302,6 +324,7 @@ fun LayersSheet(
     if (showAddLayerDialog) {
         var newName by remember { mutableStateOf("") }
         var category by remember { mutableStateOf(LayerCategory.PROPS) }
+        var isStatic by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showAddLayerDialog = false },
             title = { Text("New Layer") },
@@ -322,16 +345,34 @@ fun LayersSheet(
                         LayerCategory.entries.forEach { cat ->
                             FilterChip(
                                 selected = category == cat,
-                                onClick = { category = cat },
+                                onClick = {
+                                    category = cat
+                                    if (cat == LayerCategory.BACKGROUND) isStatic = true
+                                },
                                 label = { Text(cat.label) }
                             )
                         }
+                    }
+                    Text("Layer Timing & Behavior", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !isStatic,
+                            onClick = { isStatic = false },
+                            label = { Text("Animated (Cels)") },
+                            modifier = Modifier.testTag("add_layer_animated_chip")
+                        )
+                        FilterChip(
+                            selected = isStatic,
+                            onClick = { isStatic = true },
+                            label = { Text("Static (Holds Scene)") },
+                            modifier = Modifier.testTag("add_layer_static_chip")
+                        )
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.createLayer(newName, category)
+                    viewModel.createLayer(newName, category, isStatic)
                     showAddLayerDialog = false
                 }) { Text("Create") }
             },

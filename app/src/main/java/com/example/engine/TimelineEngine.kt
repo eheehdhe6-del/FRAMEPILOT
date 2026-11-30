@@ -83,7 +83,8 @@ object TimelineEngine {
             note = source.note,
             layerDrawings = duplicatedDrawings,
             layerShapes = duplicatedShapes,
-            layerPoses = duplicatedPoses
+            layerPoses = duplicatedPoses,
+            layerExposures = source.layerExposures
         )
         ordered.add(sourceIdx + 1, copyFrame)
         val normalized = ordered.mapIndexed { idx, f -> f.copy(orderIndex = idx) }
@@ -145,6 +146,51 @@ object TimelineEngine {
         return normalizeOrder(frames).map { frame ->
             if (frame.id == frameId) frame.copy(exposureFrames = clamped) else frame
         }
+    }
+
+    fun setLayerExposure(
+        frames: List<AnimationFrame>,
+        frameId: String,
+        layerId: String,
+        exposureFrames: Int
+    ): List<AnimationFrame> {
+        val clamped = exposureFrames.coerceIn(1, 120)
+        return normalizeOrder(frames).map { frame ->
+            if (frame.id == frameId) {
+                val updated = frame.layerExposures + (layerId to clamped)
+                frame.copy(layerExposures = updated, exposureFrames = clamped)
+            } else frame
+        }
+    }
+
+    data class FrameTickRange(
+        val frameIndex: Int,
+        val visibleFrameNumber: Int,
+        val startTick: Int,
+        val endTick: Int,
+        val exposure: Int
+    )
+
+    fun calculateFrameRanges(frames: List<AnimationFrame>): List<FrameTickRange> {
+        val ordered = normalizeOrder(frames)
+        val list = mutableListOf<FrameTickRange>()
+        var currentTick = 1
+        ordered.forEachIndexed { index, frame ->
+            val exposure = frame.exposureFrames.coerceAtLeast(1)
+            val start = currentTick
+            val end = currentTick + exposure - 1
+            list.add(
+                FrameTickRange(
+                    frameIndex = index,
+                    visibleFrameNumber = index + 1,
+                    startTick = start,
+                    endTick = end,
+                    exposure = exposure
+                )
+            )
+            currentTick = end + 1
+        }
+        return list
     }
 
     fun setFrameNote(

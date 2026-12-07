@@ -1,5 +1,9 @@
 package com.example.ui.library
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,14 +27,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -49,14 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.AspectRatioPreset
-import com.example.ui.theme.InkCharcoal
-import com.example.ui.theme.InkSlate
-import com.example.ui.theme.PaperBorder
-import com.example.ui.theme.PaperCream
-import com.example.ui.theme.PaperLinen
-import com.example.ui.theme.StudioCoral
-import com.example.ui.theme.StudioCoralSoft
-import com.example.ui.theme.StudioLavender
+import com.example.domain.model.ProjectType
+import com.example.ui.theme.StudioTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -64,25 +68,61 @@ fun NewProjectSheet(
     onDismiss: () -> Unit,
     onCreate: (
         name: String,
+        projectType: ProjectType,
         preset: AspectRatioPreset,
         customW: Int,
         customH: Int,
         fps: Int,
-        startTutorial: Boolean
+        startTutorial: Boolean,
+        creativeBrief: String,
+        initialImageUri: Uri?
     ) -> Unit
 ) {
+    val colors = StudioTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var projectType by remember { mutableStateOf(ProjectType.ANIMATION) }
     var name by remember { mutableStateOf("My Reel Story") }
+    var hasEditedName by remember { mutableStateOf(false) }
     var selectedPreset by remember { mutableStateOf(AspectRatioPreset.REEL_9_16) }
     var customWidth by remember { mutableStateOf("1080") }
     var customHeight by remember { mutableStateOf("1920") }
     var selectedFps by remember { mutableIntStateOf(24) }
     var startTutorial by remember { mutableStateOf(false) }
+    var creativeBrief by remember { mutableStateOf("") }
+    var pickedImageUri by remember { mutableStateOf<Uri?>(null) }
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) pickedImageUri = uri
+    }
+
+    val visiblePresets = remember(projectType) {
+        if (projectType == ProjectType.STATIC_GRAPHIC) {
+            listOf(
+                AspectRatioPreset.PORTRAIT_4_5,
+                AspectRatioPreset.SQUARE_1_1,
+                AspectRatioPreset.POSTER_A4,
+                AspectRatioPreset.YOUTUBE_16_9,
+                AspectRatioPreset.REEL_9_16,
+                AspectRatioPreset.EMAIL_GRAPHIC,
+                AspectRatioPreset.CUSTOM
+            )
+        } else {
+            listOf(
+                AspectRatioPreset.REEL_9_16,
+                AspectRatioPreset.YOUTUBE_16_9,
+                AspectRatioPreset.SQUARE_1_1,
+                AspectRatioPreset.PORTRAIT_4_5,
+                AspectRatioPreset.CUSTOM
+            )
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCream
+        containerColor = colors.surface
     ) {
         Column(
             modifier = Modifier
@@ -96,27 +136,116 @@ fun NewProjectSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = StudioCoralSoft,
+                    color = if (projectType == ProjectType.STATIC_GRAPHIC) colors.lavenderSoft else colors.coralSoft,
+                    border = BorderStroke(
+                        1.dp,
+                        if (projectType == ProjectType.STATIC_GRAPHIC) colors.lavender.copy(alpha = 0.35f)
+                        else colors.coral.copy(alpha = 0.35f)
+                    ),
                     modifier = Modifier.size(40.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Brush, contentDescription = null, tint = StudioCoral)
+                        Icon(
+                            if (projectType == ProjectType.STATIC_GRAPHIC) Icons.Rounded.Brush else Icons.Rounded.MovieCreation,
+                            contentDescription = null,
+                            tint = if (projectType == ProjectType.STATIC_GRAPHIC) colors.lavender else colors.coral
+                        )
                     }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("New Animation Project", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        "Pick a canvas size and start drawing right away.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = InkSlate
+                        if (projectType == ProjectType.STATIC_GRAPHIC) "New Static Graphic" else "New Animation Project",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.ink
                     )
+                    Text(
+                        if (projectType == ProjectType.STATIC_GRAPHIC) {
+                            "Single-frame poster, email, layout sketch or photo markup."
+                        } else {
+                            "Pick a canvas size and start animating right away."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSlate
+                    )
+                }
+            }
+
+            // Segmented Project Type Selector
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = colors.well,
+                border = BorderStroke(1.dp, colors.border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        ProjectType.ANIMATION to Icons.Rounded.MovieCreation,
+                        ProjectType.STATIC_GRAPHIC to Icons.Rounded.Brush
+                    ).forEach { (type, icon) ->
+                        val selected = projectType == type
+                        val accent = if (type == ProjectType.STATIC_GRAPHIC) colors.lavender else colors.coral
+                        val accentSoft = if (type == ProjectType.STATIC_GRAPHIC) colors.lavenderSoft else colors.coralSoft
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) accentSoft else colors.surfaceElevated.copy(alpha = 0.4f),
+                            border = if (selected) BorderStroke(1.25.dp, accent.copy(alpha = 0.5f)) else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    projectType = type
+                                    if (!hasEditedName) {
+                                        name = if (type == ProjectType.STATIC_GRAPHIC) "My Graphic Sketch" else "My Reel Story"
+                                    }
+                                    if (type == ProjectType.STATIC_GRAPHIC && selectedPreset == AspectRatioPreset.REEL_9_16) {
+                                        selectedPreset = AspectRatioPreset.PORTRAIT_4_5
+                                        customWidth = AspectRatioPreset.PORTRAIT_4_5.width.toString()
+                                        customHeight = AspectRatioPreset.PORTRAIT_4_5.height.toString()
+                                    } else if (type == ProjectType.ANIMATION &&
+                                        (selectedPreset == AspectRatioPreset.POSTER_A4 || selectedPreset == AspectRatioPreset.EMAIL_GRAPHIC)
+                                    ) {
+                                        selectedPreset = AspectRatioPreset.REEL_9_16
+                                        customWidth = AspectRatioPreset.REEL_9_16.width.toString()
+                                        customHeight = AspectRatioPreset.REEL_9_16.height.toString()
+                                    }
+                                }
+                                .testTag("project_type_${type.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    icon,
+                                    contentDescription = null,
+                                    tint = if (selected) accent else colors.inkSlate,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    type.shortLabel,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) accent else colors.inkSlate
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = {
+                    name = it
+                    hasEditedName = true
+                },
                 label = { Text("Project Name") },
                 singleLine = true,
                 modifier = Modifier
@@ -125,22 +254,30 @@ fun NewProjectSheet(
                 shape = RoundedCornerShape(14.dp)
             )
 
-            Text("Canvas Size & Aspect Ratio", style = MaterialTheme.typography.titleSmall)
+            Text("Canvas Size & Aspect Ratio", style = MaterialTheme.typography.titleSmall, color = colors.ink)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AspectRatioPreset.entries.forEach { preset ->
+                visiblePresets.forEach { preset ->
                     val isSelected = selectedPreset == preset
+                    val accent = if (projectType == ProjectType.STATIC_GRAPHIC) colors.lavender else colors.coral
+                    val accentSoft = if (projectType == ProjectType.STATIC_GRAPHIC) colors.lavenderSoft else colors.coralSoft
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) StudioCoralSoft else PaperLinen,
+                        color = if (isSelected) accentSoft else colors.surfaceElevated,
                         border = BorderStroke(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) StudioCoral else PaperBorder
+                            width = if (isSelected) 1.75.dp else 1.dp,
+                            color = if (isSelected) accent else colors.border
                         ),
                         modifier = Modifier
-                            .clickable { selectedPreset = preset }
+                            .clickable {
+                                selectedPreset = preset
+                                if (preset != AspectRatioPreset.CUSTOM) {
+                                    customWidth = preset.width.toString()
+                                    customHeight = preset.height.toString()
+                                }
+                            }
                             .testTag("preset_${preset.name.lowercase()}")
                     ) {
                         Row(
@@ -153,6 +290,8 @@ fun NewProjectSheet(
                                 AspectRatioPreset.YOUTUBE_16_9 -> 20.dp
                                 AspectRatioPreset.SQUARE_1_1 -> 14.dp
                                 AspectRatioPreset.PORTRAIT_4_5 -> 12.dp
+                                AspectRatioPreset.POSTER_A4 -> 12.dp
+                                AspectRatioPreset.EMAIL_GRAPHIC -> 12.dp
                                 AspectRatioPreset.CUSTOM -> 16.dp
                             }
                             val ratioH = when (preset) {
@@ -160,13 +299,15 @@ fun NewProjectSheet(
                                 AspectRatioPreset.YOUTUBE_16_9 -> 12.dp
                                 AspectRatioPreset.SQUARE_1_1 -> 14.dp
                                 AspectRatioPreset.PORTRAIT_4_5 -> 15.dp
+                                AspectRatioPreset.POSTER_A4 -> 17.dp
+                                AspectRatioPreset.EMAIL_GRAPHIC -> 16.dp
                                 AspectRatioPreset.CUSTOM -> 16.dp
                             }
                             Box(
                                 modifier = Modifier
                                     .size(width = ratioW, height = ratioH)
                                     .background(
-                                        if (isSelected) StudioCoral else InkSlate.copy(alpha = 0.35f),
+                                        if (isSelected) accent else colors.inkSlate.copy(alpha = 0.4f),
                                         RoundedCornerShape(3.dp)
                                     )
                             )
@@ -174,13 +315,13 @@ fun NewProjectSheet(
                                 Text(
                                     preset.shortCode,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = InkCharcoal
+                                    color = colors.ink
                                 )
                                 Text(
                                     if (preset == AspectRatioPreset.CUSTOM) "Custom px"
                                     else "${preset.width}×${preset.height}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = InkSlate
+                                    color = colors.inkSlate
                                 )
                             }
                         }
@@ -188,74 +329,172 @@ fun NewProjectSheet(
                 }
             }
 
-            if (selectedPreset == AspectRatioPreset.CUSTOM) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (selectedPreset == AspectRatioPreset.CUSTOM || projectType == ProjectType.STATIC_GRAPHIC) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     OutlinedTextField(
                         value = customWidth,
-                        onValueChange = { customWidth = it.filter { ch -> ch.isDigit() } },
+                        onValueChange = {
+                            customWidth = it.filter { ch -> ch.isDigit() }
+                            selectedPreset = AspectRatioPreset.CUSTOM
+                        },
                         label = { Text("Width (px)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("custom_width_input"),
+                        shape = RoundedCornerShape(12.dp)
                     )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.well,
+                        border = BorderStroke(1.dp, colors.border),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val oldW = customWidth
+                                customWidth = customHeight
+                                customHeight = oldW
+                                selectedPreset = AspectRatioPreset.CUSTOM
+                            },
+                            modifier = Modifier.testTag("swap_dimensions_button")
+                        ) {
+                            Icon(
+                                Icons.Rounded.SwapHoriz,
+                                contentDescription = "Swap width and height",
+                                tint = colors.ink
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = customHeight,
-                        onValueChange = { customHeight = it.filter { ch -> ch.isDigit() } },
+                        onValueChange = {
+                            customHeight = it.filter { ch -> ch.isDigit() }
+                            selectedPreset = AspectRatioPreset.CUSTOM
+                        },
                         label = { Text("Height (px)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("custom_height_input"),
+                        shape = RoundedCornerShape(12.dp)
                     )
                 }
             }
 
-            Text("Frame Rate (FPS)", style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf(12 to "12 FPS · Sketch", 24 to "24 FPS · Smooth", 30 to "30 FPS · Reels").forEach { (fps, label) ->
-                    FilterChip(
-                        selected = selectedFps == fps,
-                        onClick = { selectedFps = fps },
-                        label = { Text(label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudioLavender.copy(alpha = 0.16f),
-                            selectedLabelColor = InkCharcoal
-                        ),
-                        modifier = Modifier.testTag("fps_chip_$fps")
-                    )
-                }
-            }
+            if (projectType == ProjectType.STATIC_GRAPHIC) {
+                OutlinedTextField(
+                    value = creativeBrief,
+                    onValueChange = { creativeBrief = it },
+                    label = { Text("Design Goal / Brief for OpenCode (optional)") },
+                    placeholder = { Text("e.g., Summer sale poster, newsletter header, or edited photo layout") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("static_brief_input"),
+                    shape = RoundedCornerShape(14.dp)
+                )
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(PaperLinen, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = StudioLavender)
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text("Show quick studio tips", style = MaterialTheme.typography.titleSmall)
-                        Text("Short interactive hints while you draw", style = MaterialTheme.typography.bodySmall, color = InkSlate)
+                    OutlinedButton(
+                        onClick = {
+                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (pickedImageUri != null) colors.mint else colors.border
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("new_project_import_image_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Image,
+                            contentDescription = null,
+                            tint = if (pickedImageUri != null) colors.mint else colors.sky,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (pickedImageUri != null) "Base Photo Ready (Tap to change)" else "Import Base Image (Optional)",
+                            color = colors.ink
+                        )
+                    }
+                    if (pickedImageUri != null) {
+                        IconButton(onClick = { pickedImageUri = null }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Remove imported image", tint = colors.inkSlate)
+                        }
                     }
                 }
-                Switch(checked = startTutorial, onCheckedChange = { startTutorial = it })
+            } else {
+                Text("Frame Rate (FPS)", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf(12 to "12 FPS · Sketch", 24 to "24 FPS · Smooth", 30 to "30 FPS · Reels").forEach { (fps, label) ->
+                        FilterChip(
+                            selected = selectedFps == fps,
+                            onClick = { selectedFps = fps },
+                            label = { Text(label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.lavenderSoft,
+                                selectedLabelColor = colors.ink
+                            ),
+                            modifier = Modifier.testTag("fps_chip_$fps")
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.well,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.lavender)
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text("Show quick studio tips", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+                                Text("Short interactive hints while you draw", style = MaterialTheme.typography.bodySmall, color = colors.inkSlate)
+                            }
+                        }
+                        Switch(checked = startTutorial, onCheckedChange = { startTutorial = it })
+                    }
+                }
             }
 
             Button(
                 onClick = {
+                    val defaultName = if (projectType == ProjectType.STATIC_GRAPHIC) "Untitled Graphic" else "Untitled Studio"
                     onCreate(
-                        name.trim().ifBlank { "Untitled Studio" },
+                        name.trim().ifBlank { defaultName },
+                        projectType,
                         selectedPreset,
                         customWidth.toIntOrNull() ?: 1080,
-                        customHeight.toIntOrNull() ?: 1920,
+                        customHeight.toIntOrNull() ?: if (projectType == ProjectType.STATIC_GRAPHIC) 1350 else 1920,
                         selectedFps,
-                        startTutorial
+                        startTutorial,
+                        creativeBrief,
+                        pickedImageUri
                     )
                 },
                 modifier = Modifier
@@ -263,9 +502,16 @@ fun NewProjectSheet(
                     .height(52.dp)
                     .testTag("start_creating_button"),
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StudioCoral)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (projectType == ProjectType.STATIC_GRAPHIC) colors.lavender else colors.coral,
+                    contentColor = colors.onAccent
+                )
             ) {
-                Text("Start Creating", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    if (projectType == ProjectType.STATIC_GRAPHIC) "Open Graphic Canvas" else "Start Creating",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

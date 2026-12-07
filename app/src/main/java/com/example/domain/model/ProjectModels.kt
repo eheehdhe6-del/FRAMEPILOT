@@ -5,6 +5,11 @@ import java.util.UUID
 
 const val CURRENT_SCHEMA_VERSION = 2
 
+enum class ProjectType(val label: String, val shortLabel: String) {
+    ANIMATION("Animation / Reel", "Animation"),
+    STATIC_GRAPHIC("Static Graphic / Sketch", "Static Graphic")
+}
+
 enum class AspectRatioPreset(
     val label: String,
     val width: Int,
@@ -12,9 +17,11 @@ enum class AspectRatioPreset(
     val shortCode: String
 ) {
     REEL_9_16("Reel / Short (9:16)", 1080, 1920, "9:16"),
-    YOUTUBE_16_9("YouTube (16:9)", 1920, 1080, "16:9"),
+    YOUTUBE_16_9("Widescreen (16:9)", 1920, 1080, "16:9"),
     SQUARE_1_1("Square (1:1)", 1080, 1080, "1:1"),
     PORTRAIT_4_5("Portrait (4:5)", 1080, 1350, "4:5"),
+    POSTER_A4("A4 / Poster", 1240, 1754, "A4"),
+    EMAIL_GRAPHIC("Email Graphic", 1200, 1600, "Email"),
     CUSTOM("Custom", 1080, 1080, "Custom")
 }
 
@@ -127,6 +134,7 @@ data class FramePilotProject(
     val name: String,
     val createdAtIso: String,
     val updatedAtIso: String,
+    val projectType: ProjectType = ProjectType.ANIMATION,
     val canvasWidth: Int = 1080,
     val canvasHeight: Int = 1920,
     val aspectRatioLabel: String = "9:16",
@@ -137,6 +145,9 @@ data class FramePilotProject(
     val exportSketchAsDirectionOnly: Boolean = true,
     val exportStyleGuideNote: String = ""
 ) {
+    val isStaticGraphic: Boolean
+        get() = projectType == ProjectType.STATIC_GRAPHIC
+
     val totalDurationMs: Long
         get() = scenes.sumOf { it.effectiveDurationMs(fps) }
 }

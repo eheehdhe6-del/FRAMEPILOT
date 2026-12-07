@@ -62,6 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,19 +70,8 @@ import com.example.domain.model.BackgroundType
 import com.example.domain.model.Layer
 import com.example.domain.model.LayerCategory
 import com.example.ui.components.parseHexColor
-import com.example.ui.theme.InkCharcoal
-import com.example.ui.theme.InkSlate
-import com.example.ui.theme.PaperBorder
-import com.example.ui.theme.PaperCream
-import com.example.ui.theme.PaperLinen
-import com.example.ui.theme.PaperSheet
-import com.example.ui.theme.StudioCoral
-import com.example.ui.theme.StudioCoralSoft
-import com.example.ui.theme.StudioLavender
-import com.example.ui.theme.StudioMint
-import com.example.ui.theme.StudioSky
-import com.example.ui.theme.StudioSkySoft
 import com.example.ui.theme.StudioSwatches
+import com.example.ui.theme.StudioTheme
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -91,6 +81,7 @@ fun LayersSheet(
     onDismiss: () -> Unit
 ) {
     val scene = state.activeScene ?: return
+    val colors = StudioTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showAddLayerDialog by remember { mutableStateOf(false) }
     var renameLayerTarget by remember { mutableStateOf<Layer?>(null) }
@@ -101,7 +92,8 @@ fun LayersSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCream
+        containerColor = colors.surface,
+        contentColor = colors.ink
     ) {
         Column(
             modifier = Modifier
@@ -117,23 +109,27 @@ fun LayersSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
-                    Text("Layers & Environment", style = MaterialTheme.typography.headlineSmall)
-                    Text("Top layer sits in front of layers below.", style = MaterialTheme.typography.bodySmall, color = InkSlate)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Layers & Environment", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
+                    Text("Top layer sits in front of layers below.", style = MaterialTheme.typography.bodySmall, color = colors.inkSlate)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { viewModel.openSheet(StudioSheet.BACKGROUND) },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.border)
                     ) {
-                        Icon(Icons.Rounded.Landscape, contentDescription = null, modifier = Modifier.size(16.dp), tint = StudioSky)
+                        Icon(Icons.Rounded.Landscape, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.sky)
                         Spacer(Modifier.width(4.dp))
-                        Text("Backdrop")
+                        Text("Backdrop", color = colors.ink)
                     }
                     Button(
                         onClick = { showAddLayerDialog = true },
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = StudioCoral),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.coral,
+                            contentColor = colors.onAccent
+                        ),
                         modifier = Modifier.testTag("add_layer_button")
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -150,9 +146,9 @@ fun LayersSheet(
                 val unboundCount = sel.sceneShapes.count { it.rigAttachment == null } +
                     sel.sceneStrokes.count { it.rigAttachment == null }
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = PaperSheet,
-                    border = BorderStroke(1.dp, PaperBorder)
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.surfaceElevated,
+                    border = BorderStroke(1.dp, colors.border)
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Row(
@@ -160,14 +156,14 @@ fun LayersSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("Selected: ${sel.name}", style = MaterialTheme.typography.titleSmall)
-                            Text("${(sel.opacity * 100).toInt()}% opacity", style = MaterialTheme.typography.labelSmall, color = InkSlate)
+                            Text("Selected: ${sel.name}", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+                            Text("${(sel.opacity * 100).toInt()}% opacity", style = MaterialTheme.typography.labelSmall, color = colors.inkSlate)
                         }
-                        if (sel.groups.isNotEmpty() || riggedCount > 0) {
+                        if (!state.isStaticProject && (sel.groups.isNotEmpty() || riggedCount > 0)) {
                             Text(
                                 "${sel.groups.size} group(s) · $riggedCount rigged element(s)",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = StudioLavender
+                                color = colors.lavender
                             )
                         }
                         Slider(
@@ -181,34 +177,36 @@ fun LayersSheet(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             TextButton(onClick = { viewModel.openSheet(StudioSheet.AI_INSPECTOR) }) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = StudioLavender)
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.lavender)
                                 Spacer(Modifier.width(4.dp))
-                                Text("Describe for AI")
+                                Text("Describe for AI", color = colors.lavender)
                             }
-                            if (sel.category == LayerCategory.CHARACTER || sel.skeletonPose != null) {
-                                TextButton(
-                                    onClick = { viewModel.openSheet(StudioSheet.POSE_EDITOR) },
-                                    modifier = Modifier.testTag("edit_2d_pose_button")
-                                ) {
-                                    Text("Edit 2D Pose", color = StudioMint)
-                                }
-                                if (unboundCount > 0) {
+                            if (!state.isStaticProject) {
+                                if (sel.category == LayerCategory.CHARACTER || sel.skeletonPose != null) {
                                     TextButton(
-                                        onClick = { viewModel.autoBindLayerToRig(sel.id) },
-                                        modifier = Modifier.testTag("layers_auto_rig_button")
+                                        onClick = { viewModel.openSheet(StudioSheet.POSE_EDITOR) },
+                                        modifier = Modifier.testTag("edit_2d_pose_button")
                                     ) {
-                                        Text("Auto-Attach ($unboundCount)", color = StudioLavender)
+                                        Text("Edit 2D Pose", color = colors.mint)
                                     }
-                                }
-                            } else {
-                                TextButton(
-                                    onClick = {
-                                        viewModel.ensureSkeletonRigOnLayer(sel.id)
-                                        viewModel.openSheet(StudioSheet.POSE_EDITOR)
-                                    },
-                                    modifier = Modifier.testTag("add_2d_rig_button")
-                                ) {
-                                    Text("Add 2D Rig", color = StudioMint)
+                                    if (unboundCount > 0) {
+                                        TextButton(
+                                            onClick = { viewModel.autoBindLayerToRig(sel.id) },
+                                            modifier = Modifier.testTag("layers_auto_rig_button")
+                                        ) {
+                                            Text("Auto-Attach ($unboundCount)", color = colors.lavender)
+                                        }
+                                    }
+                                } else {
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.ensureSkeletonRigOnLayer(sel.id)
+                                            viewModel.openSheet(StudioSheet.POSE_EDITOR)
+                                        },
+                                        modifier = Modifier.testTag("add_2d_rig_button")
+                                    ) {
+                                        Text("Add 2D Rig", color = colors.mint)
+                                    }
                                 }
                             }
                         }
@@ -219,11 +217,11 @@ fun LayersSheet(
             // Layers list
             layersTopFirst.forEach { layer ->
                 val isSelected = layer.id == state.selectedLayerId
-                val catColor = parseHexColor(layer.category.colorHex, StudioCoral)
+                val catColor = parseHexColor(layer.category.colorHex, colors.coral)
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = if (isSelected) StudioCoralSoft.copy(alpha = 0.5f) else PaperSheet,
-                    border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) StudioCoral else PaperBorder),
+                    color = if (isSelected) colors.coralSoft.copy(alpha = 0.6f) else colors.surfaceElevated,
+                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) colors.coral else colors.border),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { viewModel.selectLayer(layer.id) }
@@ -247,12 +245,12 @@ fun LayersSheet(
                             )
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(layer.name, style = MaterialTheme.typography.titleSmall, color = InkCharcoal)
+                                Text(layer.name, style = MaterialTheme.typography.titleSmall, color = colors.ink)
                                 val labelText = layer.semantic.displayLabel("unlabelled")
                                 Text(
                                     "${layer.category.label} · $labelText",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = InkSlate,
+                                    color = colors.inkSlate,
                                     maxLines = 1
                                 )
                             }
@@ -260,7 +258,7 @@ fun LayersSheet(
                                 Icon(
                                     if (layer.visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                     contentDescription = "Toggle visibility",
-                                    tint = if (layer.visible) InkCharcoal else InkSlate.copy(alpha = 0.4f),
+                                    tint = if (layer.visible) colors.ink else colors.inkSlate.copy(alpha = 0.4f),
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -268,7 +266,7 @@ fun LayersSheet(
                                 Icon(
                                     if (layer.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                     contentDescription = "Toggle lock",
-                                    tint = if (layer.locked) StudioCoral else InkSlate,
+                                    tint = if (layer.locked) colors.coral else colors.inkSlate,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -279,40 +277,42 @@ fun LayersSheet(
                             horizontalArrangement = Arrangement.End,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (layer.effectiveIsStatic) StudioSkySoft else StudioCoralSoft.copy(alpha = 0.7f),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (layer.effectiveIsStatic) StudioSky.copy(alpha = 0.45f) else StudioCoral.copy(alpha = 0.45f)
-                                ),
-                                modifier = Modifier
-                                    .clickable { viewModel.toggleLayerStatic(layer.id) }
-                                    .testTag("toggle_static_layer_${layer.id}")
-                            ) {
-                                Text(
-                                    if (layer.effectiveIsStatic) "Static · Holds Scene" else "Animated · Cels",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (layer.effectiveIsStatic) StudioSky else StudioCoral,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                            if (!state.isStaticProject) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (layer.effectiveIsStatic) colors.skySoft else colors.coralSoft.copy(alpha = 0.8f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (layer.effectiveIsStatic) colors.sky.copy(alpha = 0.45f) else colors.coral.copy(alpha = 0.45f)
+                                    ),
+                                    modifier = Modifier
+                                        .clickable { viewModel.toggleLayerStatic(layer.id) }
+                                        .testTag("toggle_static_layer_${layer.id}")
+                                ) {
+                                    Text(
+                                        if (layer.effectiveIsStatic) "Static · Holds Scene" else "Animated · Cels",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (layer.effectiveIsStatic) colors.sky else colors.coral,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = { viewModel.moveLayer(layer.id, +1) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move layer forward", modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move layer forward", tint = colors.inkSlate, modifier = Modifier.size(17.dp))
                             }
                             IconButton(onClick = { viewModel.moveLayer(layer.id, -1) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move layer backward", modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move layer backward", tint = colors.inkSlate, modifier = Modifier.size(17.dp))
                             }
                             IconButton(onClick = { renameLayerTarget = layer }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = "Rename layer", modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = "Rename layer", tint = colors.inkSlate, modifier = Modifier.size(17.dp))
                             }
                             IconButton(onClick = { viewModel.duplicateLayer(layer.id) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate layer", modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate layer", tint = colors.inkSlate, modifier = Modifier.size(17.dp))
                             }
                             IconButton(onClick = { viewModel.deleteLayer(layer.id) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete layer", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete layer", tint = colors.error, modifier = Modifier.size(17.dp))
                             }
                         }
                     }
@@ -324,9 +324,12 @@ fun LayersSheet(
     if (showAddLayerDialog) {
         var newName by remember { mutableStateOf("") }
         var category by remember { mutableStateOf(LayerCategory.PROPS) }
-        var isStatic by remember { mutableStateOf(false) }
+        var isStatic by remember(state.isStaticProject) { mutableStateOf(state.isStaticProject) }
         AlertDialog(
             onDismissRequest = { showAddLayerDialog = false },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkSlate,
             title = { Text("New Layer") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -334,10 +337,10 @@ fun LayersSheet(
                         value = newName,
                         onValueChange = { newName = it },
                         label = { Text("Layer name") },
-                        placeholder = { Text("e.g., Hero, Butterfly, Trees") },
+                        placeholder = { Text(if (state.isStaticProject) "e.g., Header, Photo Callouts, CTA" else "e.g., Hero, Butterfly, Trees") },
                         singleLine = true
                     )
-                    Text("Category", style = MaterialTheme.typography.labelMedium)
+                    Text("Category", style = MaterialTheme.typography.labelMedium, color = colors.ink)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -347,26 +350,28 @@ fun LayersSheet(
                                 selected = category == cat,
                                 onClick = {
                                     category = cat
-                                    if (cat == LayerCategory.BACKGROUND) isStatic = true
+                                    if (cat == LayerCategory.BACKGROUND || state.isStaticProject) isStatic = true
                                 },
                                 label = { Text(cat.label) }
                             )
                         }
                     }
-                    Text("Layer Timing & Behavior", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !isStatic,
-                            onClick = { isStatic = false },
-                            label = { Text("Animated (Cels)") },
-                            modifier = Modifier.testTag("add_layer_animated_chip")
-                        )
-                        FilterChip(
-                            selected = isStatic,
-                            onClick = { isStatic = true },
-                            label = { Text("Static (Holds Scene)") },
-                            modifier = Modifier.testTag("add_layer_static_chip")
-                        )
+                    if (!state.isStaticProject) {
+                        Text("Layer Timing & Behavior", style = MaterialTheme.typography.labelMedium, color = colors.ink)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !isStatic,
+                                onClick = { isStatic = false },
+                                label = { Text("Animated (Cels)") },
+                                modifier = Modifier.testTag("add_layer_animated_chip")
+                            )
+                            FilterChip(
+                                selected = isStatic,
+                                onClick = { isStatic = true },
+                                label = { Text("Static (Holds Scene)") },
+                                modifier = Modifier.testTag("add_layer_static_chip")
+                            )
+                        }
                     }
                 }
             },
@@ -374,10 +379,10 @@ fun LayersSheet(
                 TextButton(onClick = {
                     viewModel.createLayer(newName, category, isStatic)
                     showAddLayerDialog = false
-                }) { Text("Create") }
+                }) { Text("Create", color = colors.coral) }
             },
             dismissButton = {
-                TextButton(onClick = { showAddLayerDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showAddLayerDialog = false }) { Text("Cancel", color = colors.inkSlate) }
             }
         )
     }
@@ -386,6 +391,8 @@ fun LayersSheet(
         var text by remember(layer.id) { mutableStateOf(layer.name) }
         AlertDialog(
             onDismissRequest = { renameLayerTarget = null },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.ink,
             title = { Text("Rename Layer") },
             text = {
                 OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true)
@@ -394,10 +401,10 @@ fun LayersSheet(
                 TextButton(onClick = {
                     viewModel.renameLayer(layer.id, text)
                     renameLayerTarget = null
-                }) { Text("Save") }
+                }) { Text("Save", color = colors.coral) }
             },
             dismissButton = {
-                TextButton(onClick = { renameLayerTarget = null }) { Text("Cancel") }
+                TextButton(onClick = { renameLayerTarget = null }) { Text("Cancel", color = colors.inkSlate) }
             }
         )
     }
@@ -412,29 +419,31 @@ fun BackgroundEditorSheet(
 ) {
     val scene = state.activeScene ?: return
     val bg = scene.background
+    val colors = StudioTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var type by remember(bg) { mutableStateOf(bg.type) }
-    var primaryHex by remember(bg) { mutableStateOf(bg.primaryColorHex) }
-    var secondaryHex by remember(bg) { mutableStateOf(bg.secondaryColorHex) }
-    var envDesc by remember(bg) { mutableStateOf(bg.environmentDescription) }
-    var elementsText by remember(bg) { mutableStateOf(bg.elementsDescription.joinToString("\n")) }
-    var textureNote by remember(bg) { mutableStateOf(bg.textureNote) }
-    var imageUri by remember(bg) { mutableStateOf(bg.imageUri) }
+    var type by remember(scene.id, bg.type) { mutableStateOf(bg.type) }
+    var primaryHex by remember(scene.id) { mutableStateOf(bg.primaryColorHex) }
+    var secondaryHex by remember(scene.id) { mutableStateOf(bg.secondaryColorHex) }
+    var envDesc by remember(scene.id) { mutableStateOf(bg.environmentDescription) }
+    var elementsText by remember(scene.id) { mutableStateOf(bg.elementsDescription.joinToString("\n")) }
+    var textureNote by remember(scene.id) { mutableStateOf(bg.textureNote) }
+    var imageUri by remember(scene.id, bg.imageUri) { mutableStateOf(bg.imageUri) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            imageUri = uri.toString()
             type = BackgroundType.IMAGE
+            viewModel.importBackgroundImageFromUri(uri)
         }
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCream
+        containerColor = colors.surface,
+        contentColor = colors.ink
     ) {
         Column(
             modifier = Modifier
@@ -445,11 +454,19 @@ fun BackgroundEditorSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Background & Environment", style = MaterialTheme.typography.headlineSmall)
             Text(
-                "Describe the world behind your characters so OpenCode understands sky, floor, trees, and light.",
+                if (state.isStaticProject) "Backdrop & Base Image" else "Background & Environment",
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.ink
+            )
+            Text(
+                if (state.isStaticProject) {
+                    "Pick a solid/gradient backdrop or import an existing image to sketch layouts and annotations on top."
+                } else {
+                    "Describe the world behind your characters so OpenCode understands sky, floor, trees, and light."
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = InkSlate
+                color = colors.inkSlate
             )
 
             Row(
@@ -465,16 +482,16 @@ fun BackgroundEditorSheet(
                 }
             }
 
-            Text("Backdrop Colors", style = MaterialTheme.typography.titleSmall)
+            Text("Backdrop Colors", style = MaterialTheme.typography.titleSmall, color = colors.ink)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("#FFFDF9", "#DFF2FF", "#FFE7E3", "#EEEBFF", "#DDF7EE", "#FFF5D6", "#1F2430").forEach { hex ->
+                listOf("#FFFDF9", "#DFF2FF", "#FFE7E3", "#EEEBFF", "#DDF7EE", "#FFF5D6", "#1F2430", "#0A0B10").forEach { hex ->
                     Surface(
                         shape = CircleShape,
                         color = parseHexColor(hex),
-                        border = BorderStroke(if (primaryHex == hex) 3.dp else 1.dp, if (primaryHex == hex) StudioCoral else PaperBorder),
+                        border = BorderStroke(if (primaryHex == hex) 3.dp else 1.dp, if (primaryHex == hex) colors.coral else colors.border),
                         modifier = Modifier
                             .size(36.dp)
                             .clickable { primaryHex = hex }
@@ -483,16 +500,16 @@ fun BackgroundEditorSheet(
             }
 
             if (type == BackgroundType.GRADIENT) {
-                Text("Gradient Bottom Color", style = MaterialTheme.typography.labelMedium)
+                Text("Gradient Bottom Color", style = MaterialTheme.typography.labelMedium, color = colors.ink)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf("#FFF7E4", "#E4F1FF", "#FFD15C", "#FF6B5B", "#7E6BFF", "#2EC49A").forEach { hex ->
+                    listOf("#FFF7E4", "#E4F1FF", "#FFD15C", "#FF6B5B", "#7E6BFF", "#2EC49A", "#131621").forEach { hex ->
                         Surface(
                             shape = CircleShape,
                             color = parseHexColor(hex),
-                            border = BorderStroke(if (secondaryHex == hex) 3.dp else 1.dp, if (secondaryHex == hex) StudioLavender else PaperBorder),
+                            border = BorderStroke(if (secondaryHex == hex) 3.dp else 1.dp, if (secondaryHex == hex) colors.lavender else colors.border),
                             modifier = Modifier
                                 .size(34.dp)
                                 .clickable { secondaryHex = hex }
@@ -501,15 +518,41 @@ fun BackgroundEditorSheet(
                 }
             }
 
-            OutlinedButton(
-                onClick = {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                },
-                shape = RoundedCornerShape(12.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Image, contentDescription = null, tint = StudioSky)
-                Spacer(Modifier.width(6.dp))
-                Text(if (imageUri == null) "Import Background / Reference Photo" else "Change Reference Photo ✓")
+                OutlinedButton(
+                    onClick = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("background_import_image_button")
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = colors.sky)
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (imageUri == null) "Import Base / Reference Photo" else "Replace Photo ✓", color = colors.ink)
+                }
+                if (!imageUri.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.removeBackgroundImage()
+                            imageUri = null
+                            type = BackgroundType.SOLID
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("remove_background_image_button")
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove photo", tint = colors.error, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Remove", color = colors.error)
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -556,7 +599,10 @@ fun BackgroundEditorSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StudioCoral)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.coral,
+                    contentColor = Color.White
+                )
             ) {
                 Text("Save Backdrop")
             }

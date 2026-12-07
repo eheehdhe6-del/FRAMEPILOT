@@ -59,18 +59,26 @@ object PackageExporter {
         val warnings = SpatialMapGenerator.collectWarnings(normalized)
 
         files["project.json"] = projectJson
-        files["project-schema.json"] = buildSchemaJson()
+        files["project-schema.json"] = buildSchemaJson(normalized)
         files["README.md"] = buildReadme(normalized, effectiveOptions)
         files["START-HERE.md"] = buildStartHere(normalized, warnings.size, effectiveOptions)
         files["OPENCODE-PROMPT.md"] = buildOpenCodePrompt(normalized, warnings, effectiveOptions)
-        files["creative-direction.md"] = buildCreativeDirection(normalized)
-        files["animation-plan.md"] = buildAnimationPlan(normalized)
+        if (normalized.isStaticGraphic) {
+            files["design-brief.md"] = buildStaticDesignBrief(normalized)
+        } else {
+            files["creative-direction.md"] = buildCreativeDirection(normalized)
+            files["animation-plan.md"] = buildAnimationPlan(normalized)
+        }
         files["sketches/spatial-map.md"] = buildAllSpatialMaps(normalized, effectiveOptions)
-        files["frames/frames-sequence.md"] = buildAllFramesMarkdown(normalized)
+        if (!normalized.isStaticGraphic) {
+            files["frames/frames-sequence.md"] = buildAllFramesMarkdown(normalized)
+        }
         files["layers/layers-catalogue.md"] = buildLayersCatalogue(normalized)
-        files["motion/motion-specs.md"] = buildMotionSpecs(normalized)
+        if (!normalized.isStaticGraphic) {
+            files["motion/motion-specs.md"] = buildMotionSpecs(normalized)
+        }
         files["accessibility/missing-info-warnings.md"] = buildWarningsMarkdown(warnings)
-        files["skills/opencode-implementation-guide.md"] = buildOpenCodeSkillGuide(effectiveOptions)
+        files["skills/opencode-implementation-guide.md"] = buildOpenCodeSkillGuide(normalized, effectiveOptions)
 
         normalized.scenes.sortedBy { it.orderIndex }.forEachIndexed { idx, scene ->
             val num = idx + 1
@@ -109,20 +117,33 @@ object PackageExporter {
     }
 
     private fun buildReadme(project: FramePilotProject, options: ExportOptions): String = buildString {
-        appendLine("# ${project.name} — FramePilot Production Package")
+        appendLine("# ${project.name} — FramePilot ${if (project.isStaticGraphic) "Static Graphic Direction" else "Production"} Package")
         appendLine()
-        appendLine("This canonical FramePilot package contains complete geometric, structural, semantic, and timing instructions for text-only AI coding agents (such as OpenCode) and supports lossless re-import into FramePilot.")
+        if (project.isStaticGraphic) {
+            appendLine("This canonical FramePilot package contains exact static layout geometry, imported base image references, palette, 2D ASCII spatial maps, and semantic annotations so text-only AI coding agents (such as OpenCode) can immediately build the final static graphic, poster, edited image, or email layout—**NOT a video or animation**.")
+        } else {
+            appendLine("This canonical FramePilot package contains complete geometric, structural, semantic, and timing instructions for text-only AI coding agents (such as OpenCode) and supports lossless re-import into FramePilot.")
+        }
         appendLine()
         appendLine("## Project Overview")
         appendLine("- **Project ID**: `${project.id}`")
+        appendLine("- **Deliverable Type**: " + if (project.isStaticGraphic) "**STATIC GRAPHIC / LAYOUT DIRECTION (Single-frame — NOT a video, reel, or animation)**" else "Animation / Reel")
         appendLine("- **Schema Version**: `$CURRENT_SCHEMA_VERSION`")
-        appendLine("- **Canvas**: ${project.canvasWidth} × ${project.canvasHeight} (${project.aspectRatioLabel})")
-        appendLine("- **Frame Rate**: ${project.fps} FPS")
-        appendLine("- **Scenes**: ${project.scenes.size} | **Total Duration**: ${project.totalDurationMs} ms")
+        appendLine("- **Canvas**: ${project.canvasWidth} × ${project.canvasHeight} px (${project.aspectRatioLabel})")
+        if (!project.isStaticGraphic) {
+            appendLine("- **Frame Rate**: ${project.fps} FPS")
+            appendLine("- **Scenes**: ${project.scenes.size} | **Total Duration**: ${project.totalDurationMs} ms")
+        } else if (project.creativeBrief.isNotBlank()) {
+            appendLine("- **Design Brief**: ${project.creativeBrief}")
+        }
         appendLine("- **Coordinate Convention**: Origin `(0, 0)` at top-left, `+X` right, `+Y` down.")
         appendLine(
             "- **Sketch Interpretation Mode**: " + if (options.sketchAsDirectionOnly) {
-                "Direction-Only Blueprint (rough sketches & stickman rigs specify layout, pose, and motion only; follow user's skill.md or target style for final visual craft)"
+                if (project.isStaticGraphic) {
+                    "Direction-Only Blueprint (rough sketches & callouts specify composition, placement, and hierarchy only; follow user's skill.md or target graphic style for final craft)"
+                } else {
+                    "Direction-Only Blueprint (rough sketches & stickman rigs specify layout, pose, and motion only; follow user's skill.md or target style for final visual craft)"
+                }
             } else {
                 "Faithful Sketch Reconstruction (closely preserve drawn shapes, strokes, and style)"
             }
@@ -133,36 +154,62 @@ object PackageExporter {
         appendLine()
         appendLine("## Package Contents")
         appendLine("- `START-HERE.md` — Reading order for humans and AI coding agents")
-        appendLine("- `OPENCODE-PROMPT.md` — Ready-to-paste prompt with complete scene, coordinate, and motion context")
+        appendLine("- `OPENCODE-PROMPT.md` — Ready-to-paste prompt with complete ${if (project.isStaticGraphic) "static layout, image, and coordinate" else "scene, coordinate, and motion"} context")
         appendLine("- `project.json` — Lossless canonical FramePilot v$CURRENT_SCHEMA_VERSION project data")
         appendLine("- `project-schema.json` — Field definitions and coordinate convention")
-        appendLine("- `creative-direction.md` — Reel/Short plan, voiceover, captions, music, and SFX")
-        appendLine("- `animation-plan.md` — Unified timeline across backgrounds, characters, frames, motion, text, and camera")
+        if (project.isStaticGraphic) {
+            appendLine("- `design-brief.md` — Static graphic dimensions, deliverable brief, palette, base image & layout notes")
+        } else {
+            appendLine("- `creative-direction.md` — Reel/Short plan, voiceover, captions, music, and SFX")
+            appendLine("- `animation-plan.md` — Unified timeline across backgrounds, characters, frames, motion, text, and camera")
+        }
         appendLine("- `sketches/spatial-map.md` — True 2D Visual ASCII Canvas Render + exact geometry & stroke polylines")
-        appendLine("- `frames/frames-sequence.md` — Chronological frame-by-frame visual renders, shapes, poses & drawings")
+        if (!project.isStaticGraphic) {
+            appendLine("- `frames/frames-sequence.md` — Chronological frame-by-frame visual renders, shapes, poses & drawings")
+        }
         appendLine("- `layers/layers-catalogue.md` — Z-ordered layer hierarchy & depth relationships")
-        appendLine("- `motion/motion-specs.md` — Orbits, paths, keyframes, easing, morphs, particles & camera")
+        if (!project.isStaticGraphic) {
+            appendLine("- `motion/motion-specs.md` — Orbits, paths, keyframes, easing, morphs, particles & camera")
+        }
         appendLine("- `accessibility/missing-info-warnings.md` — Honest list of unlabelled items")
-        appendLine("- `assets/*.svg` — Full vector SVG scene snapshots (shapes, smoothed strokes, poses, gradients)")
+        appendLine("- `assets/*.svg` — Full vector SVG canvas snapshot (shapes, smoothed strokes, text, gradients)")
     }
 
     private fun buildStartHere(project: FramePilotProject, warningCount: Int, options: ExportOptions): String = buildString {
         appendLine("# START HERE — OpenCode & AI Agent Reading Order")
         appendLine()
-        appendLine("You do **NOT** need vision or image-reading capabilities to see or build this animation.")
-        appendLine()
+        if (project.isStaticGraphic) {
+            appendLine("You do **NOT** need vision or image-reading capabilities to see or build this static graphic design.")
+            appendLine()
+            appendLine("> **DELIVERABLE TYPE = STATIC GRAPHIC (NOT A VIDEO / REEL / ANIMATION)**: Output a single-frame static visual design, poster, image edit, or email/web layout at exact dimensions **${project.canvasWidth}×${project.canvasHeight}px**. Do **NOT** generate a video, FPS loop, timeline, or multi-frame animation.")
+            appendLine()
+        } else {
+            appendLine("You do **NOT** need vision or image-reading capabilities to see or build this animation.")
+            appendLine()
+        }
         if (options.sketchAsDirectionOnly) {
-            appendLine("> **CRITICAL ART DIRECTION RULE (SKETCH = DIRECTION ONLY)**: The simplicity or roughness of the drawings and stickman figures in this export must **NOT** equal the visual quality of your output. Treat every rough stroke, basic shape, and stickman rig strictly as spatial layout, pose, scale, and motion direction. If the user supplied a `skill.md` or style guide, **follow that `skill.md` / target style**—not the raw stickman/sketch style.")
+            if (project.isStaticGraphic) {
+                appendLine("> **CRITICAL ART DIRECTION RULE (SKETCH = DIRECTION ONLY)**: Treat rough freehand strokes, boxes, arrows, and markup callouts strictly as spatial layout, proportions, and visual hierarchy. Polish the final graphic design cleanly in the user's requested style or `skill.md`.")
+            } else {
+                appendLine("> **CRITICAL ART DIRECTION RULE (SKETCH = DIRECTION ONLY)**: The simplicity or roughness of the drawings and stickman figures in this export must **NOT** equal the visual quality of your output. Treat every rough stroke, basic shape, and stickman rig strictly as spatial layout, pose, scale, and motion direction. If the user supplied a `skill.md` or style guide, **follow that `skill.md` / target style**—not the raw stickman/sketch style.")
+            }
             if (options.externalStyleGuideNote.isNotBlank()) {
                 appendLine("> **Target Style / `skill.md` Note**: ${options.externalStyleGuideNote}")
             }
             appendLine()
         }
-        appendLine("1. Read `OPENCODE-PROMPT.md` for the self-contained 2D Visual ASCII Canvas Render, palette, exact geometry, stroke traces, poses, cels, and motion plan.")
-        appendLine("2. Inspect `creative-direction.md` for Reel timing, voiceover, captions, and audio cues.")
-        appendLine("3. Read `sketches/spatial-map.md` for full per-scene visual renders, depth order, and polyline geometry.")
-        appendLine("4. Read `motion/motion-specs.md` and `frames/frames-sequence.md` for exact movement, easing, and cel timings.")
-        appendLine("5. Parse `project.json` or `assets/*.svg` programmatically if generating Remotion, Canvas, SVG/CSS, Lottie, or Compose code directly from geometry.")
+        if (project.isStaticGraphic) {
+            appendLine("1. Read `OPENCODE-PROMPT.md` for the self-contained 2D Visual ASCII Canvas Render, exact pixel dimensions, imported base image info, palette, Z-ordered layers, shapes, arrows, text, and stroke markup.")
+            appendLine("2. Inspect `design-brief.md` for the static deliverable goal, custom dimensions, and layout notes.")
+            appendLine("3. Read `sketches/spatial-map.md` and `layers/layers-catalogue.md` for full depth hierarchy and exact normalized/pixel geometry.")
+            appendLine("4. Parse `project.json` or `assets/*.svg` programmatically if generating HTML/CSS, SVG, Canvas, Email HTML, or Compose code directly from geometry.")
+        } else {
+            appendLine("1. Read `OPENCODE-PROMPT.md` for the self-contained 2D Visual ASCII Canvas Render, palette, exact geometry, stroke traces, poses, cels, and motion plan.")
+            appendLine("2. Inspect `creative-direction.md` for Reel timing, voiceover, captions, and audio cues.")
+            appendLine("3. Read `sketches/spatial-map.md` for full per-scene visual renders, depth order, and polyline geometry.")
+            appendLine("4. Read `motion/motion-specs.md` and `frames/frames-sequence.md` for exact movement, easing, and cel timings.")
+            appendLine("5. Parse `project.json` or `assets/*.svg` programmatically if generating Remotion, Canvas, SVG/CSS, Lottie, or Compose code directly from geometry.")
+        }
         appendLine()
         appendLine("> **Missing Information Warnings**: $warningCount item(s) flagged in `accessibility/missing-info-warnings.md`. Any unlabelled element is explicitly marked `unlabelled`—never guess its identity.")
     }
@@ -172,14 +219,28 @@ object PackageExporter {
         warnings: List<com.example.engine.MissingInfoWarning>,
         options: ExportOptions
     ): String = buildString {
-        appendLine("# OpenCode Production Prompt — ${project.name}")
+        appendLine("# OpenCode ${if (project.isStaticGraphic) "Static Graphic Direction" else "Production"} Prompt — ${project.name}")
         appendLine()
+        if (project.isStaticGraphic) {
+            appendLine("## DELIVERABLE TYPE: SINGLE-FRAME STATIC GRAPHIC / LAYOUT DIRECTION (NOT A VIDEO)")
+            appendLine("> **CRITICAL OUTPUT INSTRUCTION FOR OPENCODE**:")
+            appendLine("> - **Single-Frame Static Output Only**: This package specifies a **static graphic design, poster, social graphic, edited image markup, or email layout**—**NOT a video, reel, timeline, or frame-by-frame animation**.")
+            appendLine("> - **Exact Canvas Dimensions**: Build/render a single static deliverable sized to **${project.canvasWidth}×${project.canvasHeight}px** (`${project.aspectRatioLabel}`).")
+            appendLine("> - **Do NOT invent video timelines, FPS playback, or keyframed motion**.")
+            appendLine()
+        }
         if (options.sketchAsDirectionOnly) {
             appendLine("## IMPORTANT: Sketch Fidelity ≠ Final Output Style (Direction Only)")
-            appendLine("> **READ FIRST — DO NOT COPY ROUGH SKETCH OR STICKMAN STYLE**:")
-            appendLine("> - **Directional Blueprint Only**: Every rough freehand stroke, crude shape, and 2D stickman figure below is **strictly a spatial layout, character pose/blocking, relative proportion, and motion direction**—**NOT** the target visual style or final rendering quality.")
-            appendLine("> - **Never Downgrade Output to Match Sketch Simplicity**: Even if the sketch looks simple, wobbly, ugly, or stickman-like, do **NOT** render crude stick figures or rough placeholder art as the final output (unless explicitly requested).")
-            appendLine("> - **Follow External `skill.md` & Style Specs**: If the user provided a `skill.md`, design system, or visual style instructions alongside this export, **strictly follow that `skill.md` / style guide** for characters, backgrounds, shading, typography, and polish—using the FramePilot coordinates, poses, and motion tracks purely as the blueprint for *placement*, *pose*, and *movement*.")
+            if (project.isStaticGraphic) {
+                appendLine("> **READ FIRST — SKETCH & MARKUP ARE LAYOUT DIRECTION ONLY**:")
+                appendLine("> - **Directional Layout Blueprint Only**: Freehand strokes, boxes, circles, arrows, and callout notes below indicate **composition, placement, visual hierarchy, crop/markup focus, and typography regions**—**NOT** rough final art.")
+                appendLine("> - **Production Graphic Craft**: Render crisp typography, polished shapes/imagery, and clean layout following the creator's brief or `skill.md`.")
+            } else {
+                appendLine("> **READ FIRST — DO NOT COPY ROUGH SKETCH OR STICKMAN STYLE**:")
+                appendLine("> - **Directional Blueprint Only**: Every rough freehand stroke, crude shape, and 2D stickman figure below is **strictly a spatial layout, character pose/blocking, relative proportion, and motion direction**—**NOT** the target visual style or final rendering quality.")
+                appendLine("> - **Never Downgrade Output to Match Sketch Simplicity**: Even if the sketch looks simple, wobbly, ugly, or stickman-like, do **NOT** render crude stick figures or rough placeholder art as the final output (unless explicitly requested).")
+                appendLine("> - **Follow External `skill.md` & Style Specs**: If the user provided a `skill.md`, design system, or visual style instructions alongside this export, **strictly follow that `skill.md` / style guide** for characters, backgrounds, shading, typography, and polish—using the FramePilot coordinates, poses, and motion tracks purely as the blueprint for *placement*, *pose*, and *movement*.")
+            }
             if (options.externalStyleGuideNote.isNotBlank()) {
                 appendLine("> - **Creator Style / `skill.md` Directive**: ${options.externalStyleGuideNote}")
             }
@@ -188,10 +249,17 @@ object PackageExporter {
             appendLine("> **Visual Mode — Faithful Sketch Reconstruction**: Closely preserve the drawn shapes, strokes, proportions, and visual style captured below.")
             appendLine()
         }
-        appendLine("> **Zero-Vision Complete Visual Specification**: This self-contained prompt gives text-only AI models (including OpenCode) exact sight of everything drawn on the canvas using an aspect-accurate 2D Visual ASCII Canvas Render, extracted color palette, geometric shape classifications, simplified polyline coordinates, vector shapes, 2D skeleton joints, frame-by-frame cels, and motion/camera specs.")
-        appendLine()
-        appendLine("- **Target Format**: ${project.canvasWidth}×${project.canvasHeight} (${project.aspectRatioLabel}) at ${project.fps} FPS")
-        appendLine("- **Total Duration**: ${project.totalDurationMs} ms across ${project.scenes.size} scene(s)")
+        if (project.isStaticGraphic) {
+            appendLine("> **Zero-Vision Complete Visual Specification**: Gives text-only AI models (including OpenCode) exact sight of the static layout using an aspect-accurate 2D Visual ASCII Canvas Render, base image/color backdrop metadata, extracted palette, geometric shapes, arrows, text placements, and polyline stroke markups.")
+            appendLine()
+            appendLine("- **Deliverable Type**: Static Graphic / Layout Design Direction (Single-Frame, NOT a video)")
+            appendLine("- **Target Output Size**: ${project.canvasWidth}×${project.canvasHeight}px (${project.aspectRatioLabel})")
+        } else {
+            appendLine("> **Zero-Vision Complete Visual Specification**: This self-contained prompt gives text-only AI models (including OpenCode) exact sight of everything drawn on the canvas using an aspect-accurate 2D Visual ASCII Canvas Render, extracted color palette, geometric shape classifications, simplified polyline coordinates, vector shapes, 2D skeleton joints, frame-by-frame cels, and motion/camera specs.")
+            appendLine()
+            appendLine("- **Target Format**: ${project.canvasWidth}×${project.canvasHeight} (${project.aspectRatioLabel}) at ${project.fps} FPS")
+            appendLine("- **Total Duration**: ${project.totalDurationMs} ms across ${project.scenes.size} scene(s)")
+        }
         appendLine("- **Coordinate System**: Origin `(0, 0)` at **TOP-LEFT**. `+X` increases **RIGHT** (`0..${project.canvasWidth}`, norm `0.0..1.0`). `+Y` increases **DOWNWARD** (`0..${project.canvasHeight}`, norm `0.0..1.0`).")
         if (project.creativeBrief.isNotBlank()) {
             appendLine("- **Creator Brief**: ${project.creativeBrief}")
@@ -202,10 +270,20 @@ object PackageExporter {
             val orderedFrames = TimelineEngine.normalizeOrder(scene.frames)
             val firstFrame = orderedFrames.firstOrNull()
 
-            appendLine("## Scene ${idx + 1}: ${scene.name} (${scene.effectiveDurationMs(project.fps)} ms)")
+            if (project.isStaticGraphic) {
+                appendLine("## Layout Canvas: ${scene.name} (${project.canvasWidth}×${project.canvasHeight}px)")
+            } else {
+                appendLine("## Scene ${idx + 1}: ${scene.name} (${scene.effectiveDurationMs(project.fps)} ms)")
+            }
             appendLine("- **Background**: ${scene.background.type.label} (`${scene.background.primaryColorHex}` -> `${scene.background.secondaryColorHex}`, angle=${SpatialMapGenerator.fmt(scene.background.gradientAngleDeg)}°) — ${scene.background.environmentDescription.ifBlank { "unlabelled background" }}")
+            if (!scene.background.imageUri.isNullOrBlank()) {
+                appendLine("- **Imported Base Image**: `${scene.background.imageUri}` (creator placed layout/markup sketches directly over this image)")
+            }
             if (scene.background.elementsDescription.isNotEmpty()) {
                 appendLine("- **Background Elements**: ${scene.background.elementsDescription.joinToString("; ")}")
+            }
+            if (scene.notes.isNotBlank()) {
+                appendLine("- **Layout & Export Notes**: ${scene.notes}")
             }
             val palette = collectScenePalette(scene)
             if (palette.isNotEmpty()) {
@@ -215,7 +293,13 @@ object PackageExporter {
 
             appendLine("### 2D Visual Canvas Render (What the Creator Sees)")
             if (options.sketchAsDirectionOnly) {
-                appendLine("_Compositional & pose direction only: use these positions, proportions, and silhouettes as blocking while rendering final visuals in your target `skill.md` / production style, not raw stickman or rough-sketch quality._")
+                appendLine(
+                    if (project.isStaticGraphic) {
+                        "_Layout & composition direction only: use these zones, shapes, arrows, text placements, and proportions as blueprint while rendering final polished graphic design._"
+                    } else {
+                        "_Compositional & pose direction only: use these positions, proportions, and silhouettes as blocking while rendering final visuals in your target `skill.md` / production style, not raw stickman or rough-sketch quality._"
+                    }
+                )
             }
             appendLine("```text")
             appendLine(SpatialMapGenerator.buildVisualAsciiCanvas(project.canvasWidth, project.canvasHeight, orderedLayers, firstFrame))
@@ -223,9 +307,9 @@ object PackageExporter {
             appendLine()
 
             appendLine("### Layers & Exact Visual Geometry (Back-to-Front Z-Order)")
-            val firstFramePoses = RigEngine.buildActivePosesByLayer(scene, firstFrame)
+            val firstFramePoses = if (project.isStaticGraphic) emptyMap() else RigEngine.buildActivePosesByLayer(scene, firstFrame)
             if (orderedLayers.isEmpty()) {
-                appendLine("_No layers in scene._")
+                appendLine("_No layers in canvas._")
                 appendLine()
             } else {
                 orderedLayers.forEachIndexed { zIdx, layer ->
@@ -241,91 +325,124 @@ object PackageExporter {
                 }
             }
 
-            val hasCelArtwork = orderedFrames.any {
-                it.layerDrawings.isNotEmpty() || it.layerShapes.isNotEmpty() || it.layerPoses.isNotEmpty()
-            }
-            if (orderedFrames.size > 1 || hasCelArtwork) {
-                appendLine("### Frame-by-Frame Cels (${orderedFrames.size} cel(s), ${scene.totalExposureTicks()} ticks @ ${project.fps} FPS)")
-                var tickCursor = 0
-                orderedFrames.forEachIndexed { fIdx, frame ->
-                    val startMs = (tickCursor * 1000L) / project.fps.coerceAtLeast(1)
-                    tickCursor += frame.exposureFrames.coerceAtLeast(1)
-                    val endMs = (tickCursor * 1000L) / project.fps.coerceAtLeast(1)
-                    val celStrokes = frame.layerDrawings.values.sumOf { it.size }
-                    val celShapes = frame.layerShapes.values.sumOf { it.size }
-                    appendLine("- **Frame ${fIdx + 1}** (`${frame.id}`, ${frame.exposureFrames} tick(s), ${startMs}ms..${endMs}ms): $celStrokes stroke(s), $celShapes shape(s), ${frame.layerPoses.size} pose(s)${if (frame.note.isNotBlank()) " — ${frame.note}" else ""}")
-                    if (celStrokes > 0 || celShapes > 0 || frame.layerPoses.isNotEmpty()) {
-                        if (fIdx > 0 || orderedFrames.size > 1) {
-                            appendLine("```text")
-                            appendLine(SpatialMapGenerator.buildVisualAsciiCanvas(project.canvasWidth, project.canvasHeight, orderedLayers, frame))
-                            appendLine("```")
-                        }
-                        frame.layerShapes.forEach { (layerId, shapes) ->
-                            val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
-                            shapes.forEach { sh ->
-                                appendLine("  - [$layerName cel shape] " + SpatialMapGenerator.summarizeShape(sh, project.canvasWidth, project.canvasHeight))
+            if (!project.isStaticGraphic) {
+                val hasCelArtwork = orderedFrames.any {
+                    it.layerDrawings.isNotEmpty() || it.layerShapes.isNotEmpty() || it.layerPoses.isNotEmpty()
+                }
+                if (orderedFrames.size > 1 || hasCelArtwork) {
+                    appendLine("### Frame-by-Frame Cels (${orderedFrames.size} cel(s), ${scene.totalExposureTicks()} ticks @ ${project.fps} FPS)")
+                    var tickCursor = 0
+                    orderedFrames.forEachIndexed { fIdx, frame ->
+                        val startMs = (tickCursor * 1000L) / project.fps.coerceAtLeast(1)
+                        tickCursor += frame.exposureFrames.coerceAtLeast(1)
+                        val endMs = (tickCursor * 1000L) / project.fps.coerceAtLeast(1)
+                        val celStrokes = frame.layerDrawings.values.sumOf { it.size }
+                        val celShapes = frame.layerShapes.values.sumOf { it.size }
+                        appendLine("- **Frame ${fIdx + 1}** (`${frame.id}`, ${frame.exposureFrames} tick(s), ${startMs}ms..${endMs}ms): $celStrokes stroke(s), $celShapes shape(s), ${frame.layerPoses.size} pose(s)${if (frame.note.isNotBlank()) " — ${frame.note}" else ""}")
+                        if (celStrokes > 0 || celShapes > 0 || frame.layerPoses.isNotEmpty()) {
+                            if (fIdx > 0 || orderedFrames.size > 1) {
+                                appendLine("```text")
+                                appendLine(SpatialMapGenerator.buildVisualAsciiCanvas(project.canvasWidth, project.canvasHeight, orderedLayers, frame))
+                                appendLine("```")
                             }
-                        }
-                        frame.layerPoses.forEach { (layerId, pose) ->
-                            val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
-                            val jointsSummary = pose.joints.entries.sortedBy { it.key }
-                                .joinToString(", ") { (k, pt) -> "$k=(${SpatialMapGenerator.fmt(pt.x)},${SpatialMapGenerator.fmt(pt.y)})" }
-                            appendLine("  - [$layerName cel pose '${pose.name}']: $jointsSummary")
-                        }
-                        frame.layerDrawings.forEach { (layerId, strokes) ->
-                            val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
-                            strokes.forEach { st ->
-                                appendLine("  - [$layerName cel stroke] " + SpatialMapGenerator.summarizeStroke(st, project.canvasWidth, project.canvasHeight, maxTracePoints = 12))
+                            frame.layerShapes.forEach { (layerId, shapes) ->
+                                val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
+                                shapes.forEach { sh ->
+                                    appendLine("  - [$layerName cel shape] " + SpatialMapGenerator.summarizeShape(sh, project.canvasWidth, project.canvasHeight))
+                                }
+                            }
+                            frame.layerPoses.forEach { (layerId, pose) ->
+                                val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
+                                val jointsSummary = pose.joints.entries.sortedBy { it.key }
+                                    .joinToString(", ") { (k, pt) -> "$k=(${SpatialMapGenerator.fmt(pt.x)},${SpatialMapGenerator.fmt(pt.y)})" }
+                                appendLine("  - [$layerName cel pose '${pose.name}']: $jointsSummary")
+                            }
+                            frame.layerDrawings.forEach { (layerId, strokes) ->
+                                val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
+                                strokes.forEach { st ->
+                                    appendLine("  - [$layerName cel stroke] " + SpatialMapGenerator.summarizeStroke(st, project.canvasWidth, project.canvasHeight, maxTracePoints = 12))
+                                }
                             }
                         }
                     }
+                    appendLine()
                 }
-                appendLine()
-            }
 
-            if (scene.motionTracks.isNotEmpty()) {
-                appendLine("### Motion Tracks")
-                scene.motionTracks.forEach { tr ->
-                    appendLine("- **${tr.name}** -> target=`${tr.targetId}` (${tr.targetType.label}, ${tr.actionType.label}, ${tr.startTimeMs}ms..${tr.startTimeMs + tr.durationMs}ms, repeat=${tr.repeatCount}, pingPong=${tr.pingPong}, easing=${tr.easing.name}): ${tr.description}")
-                    tr.orbitConfig?.let { o ->
-                        appendLine("  - Orbit: target=`${o.targetName.ifBlank { o.targetId }}` (`${o.targetId}`), dir=${o.direction.name}, radius=${o.radiusPx}px, revolutions=${o.revolutions}, squash=${o.verticalSquash}")
+                if (scene.motionTracks.isNotEmpty()) {
+                    appendLine("### Motion Tracks")
+                    scene.motionTracks.forEach { tr ->
+                        appendLine("- **${tr.name}** -> target=`${tr.targetId}` (${tr.targetType.label}, ${tr.actionType.label}, ${tr.startTimeMs}ms..${tr.startTimeMs + tr.durationMs}ms, repeat=${tr.repeatCount}, pingPong=${tr.pingPong}, easing=${tr.easing.name}): ${tr.description}")
+                        tr.orbitConfig?.let { o ->
+                            appendLine("  - Orbit: target=`${o.targetName.ifBlank { o.targetId }}` (`${o.targetId}`), dir=${o.direction.name}, radius=${o.radiusPx}px, revolutions=${o.revolutions}, squash=${o.verticalSquash}")
+                        }
+                        if (tr.pathPoints.isNotEmpty()) {
+                            appendLine("  - Path (${tr.pathPoints.size} pts, orient=${tr.orientToPath}): " + tr.pathPoints.joinToString(" -> ") { "(${it.x.toInt()},${it.y.toInt()})" })
+                        }
+                        tr.morphConfig?.let { m ->
+                            appendLine("  - Morph: ${m.sourceShape.name} (${m.sourceWidth}×${m.sourceHeight}, ${m.sourceColorHex}) -> ${m.targetShape.name} (${m.targetWidth}×${m.targetHeight}, ${m.targetColorHex}) at (${m.centerX}, ${m.centerY})")
+                        }
+                        tr.particleConfig?.let { p ->
+                            appendLine("  - Particles: ${p.style}, origin=(${p.originX}, ${p.originY}), count=${p.count}, spread=${p.spreadRadius}px, color=`${p.colorHex}`, gravity=${p.gravity}")
+                        }
+                        if (tr.keyframes.isNotEmpty()) {
+                            appendLine("  - Keyframes: " + tr.keyframes.sortedBy { it.timeMs }.joinToString("; ") { k ->
+                                "@${k.timeMs}ms(dx=${k.offsetX},dy=${k.offsetY},rot=${k.rotationDeg}°,sx=${k.scaleX},sy=${k.scaleY},op=${k.opacity})"
+                            })
+                        }
                     }
-                    if (tr.pathPoints.isNotEmpty()) {
-                        appendLine("  - Path (${tr.pathPoints.size} pts, orient=${tr.orientToPath}): " + tr.pathPoints.joinToString(" -> ") { "(${it.x.toInt()},${it.y.toInt()})" })
-                    }
-                    tr.morphConfig?.let { m ->
-                        appendLine("  - Morph: ${m.sourceShape.name} (${m.sourceWidth}×${m.sourceHeight}, ${m.sourceColorHex}) -> ${m.targetShape.name} (${m.targetWidth}×${m.targetHeight}, ${m.targetColorHex}) at (${m.centerX}, ${m.centerY})")
-                    }
-                    tr.particleConfig?.let { p ->
-                        appendLine("  - Particles: ${p.style}, origin=(${p.originX}, ${p.originY}), count=${p.count}, spread=${p.spreadRadius}px, color=`${p.colorHex}`, gravity=${p.gravity}")
-                    }
-                    if (tr.keyframes.isNotEmpty()) {
-                        appendLine("  - Keyframes: " + tr.keyframes.sortedBy { it.timeMs }.joinToString("; ") { k ->
-                            "@${k.timeMs}ms(dx=${k.offsetX},dy=${k.offsetY},rot=${k.rotationDeg}°,sx=${k.scaleX},sy=${k.scaleY},op=${k.opacity})"
-                        })
-                    }
+                    appendLine()
                 }
-                appendLine()
-            }
-            if (scene.cameraTrack.keyframes.isNotEmpty()) {
-                appendLine("### Camera")
-                appendLine("- **Summary**: ${scene.cameraTrack.directionSummary.ifBlank { "${scene.cameraTrack.keyframes.size} keyframe(s)" }}")
-                scene.cameraTrack.keyframes.sortedBy { it.timeMs }.forEach { k ->
-                    appendLine("  - @${k.timeMs}ms: pan=(${k.panX}, ${k.panY}), zoom=${k.zoom}x, rot=${k.rotationDeg}°, shake=${k.shakeIntensity} ${k.note}")
+                if (scene.cameraTrack.keyframes.isNotEmpty()) {
+                    appendLine("### Camera")
+                    appendLine("- **Summary**: ${scene.cameraTrack.directionSummary.ifBlank { "${scene.cameraTrack.keyframes.size} keyframe(s)" }}")
+                    scene.cameraTrack.keyframes.sortedBy { it.timeMs }.forEach { k ->
+                        appendLine("  - @${k.timeMs}ms: pan=(${k.panX}, ${k.panY}), zoom=${k.zoom}x, rot=${k.rotationDeg}°, shake=${k.shakeIntensity} ${k.note}")
+                    }
+                    appendLine()
                 }
-                appendLine()
-            }
-            if (scene.audioPlan.voiceoverText.isNotBlank() || scene.audioPlan.captionsText.isNotBlank()) {
-                appendLine("### Audio & Captions")
-                if (scene.audioPlan.voiceoverText.isNotBlank()) appendLine("- **Voiceover**: \"${scene.audioPlan.voiceoverText}\"")
-                if (scene.audioPlan.captionsText.isNotBlank()) appendLine("- **Captions**: \"${scene.audioPlan.captionsText}\"")
-                appendLine()
+                if (scene.audioPlan.voiceoverText.isNotBlank() || scene.audioPlan.captionsText.isNotBlank()) {
+                    appendLine("### Audio & Captions")
+                    if (scene.audioPlan.voiceoverText.isNotBlank()) appendLine("- **Voiceover**: \"${scene.audioPlan.voiceoverText}\"")
+                    if (scene.audioPlan.captionsText.isNotBlank()) appendLine("- **Captions**: \"${scene.audioPlan.captionsText}\"")
+                    appendLine()
+                }
             }
         }
         if (warnings.isNotEmpty()) {
             appendLine("## Semantic Honesty Warnings (${warnings.size})")
             warnings.take(10).forEach { w ->
                 appendLine("- [${w.severity}] ${w.targetName}: ${w.message}")
+            }
+        }
+    }
+
+    private fun buildStaticDesignBrief(project: FramePilotProject): String = buildString {
+        val scene = project.scenes.sortedBy { it.orderIndex }.firstOrNull()
+        appendLine("# Static Graphic Design Brief — ${project.name}")
+        appendLine()
+        appendLine("- **Deliverable Type**: **STATIC GRAPHIC / LAYOUT DESIGN DIRECTION (Single-frame — NOT a video, reel, or animation)**")
+        appendLine("- **Target Output Dimensions**: `${project.canvasWidth} × ${project.canvasHeight} px` (${project.aspectRatioLabel})")
+        appendLine("- **Design Goal / Creator Brief**: ${project.creativeBrief.ifBlank { "(none specified — infer hierarchy from spatial map and layer labels)" }}")
+        if (scene != null) {
+            appendLine("- **Backdrop**: ${scene.background.type.label} (`${scene.background.primaryColorHex}`" +
+                if (scene.background.type == BackgroundType.GRADIENT) " -> `${scene.background.secondaryColorHex}`)" else ")")
+            if (!scene.background.imageUri.isNullOrBlank()) {
+                appendLine("- **Imported Base Image / Photo**: `${scene.background.imageUri}`")
+            }
+            if (scene.background.environmentDescription.isNotBlank()) {
+                appendLine("- **Backdrop Context**: ${scene.background.environmentDescription}")
+            }
+            if (scene.notes.isNotBlank()) {
+                appendLine("- **Layout & Style Notes**: ${scene.notes}")
+            }
+            val palette = collectScenePalette(scene)
+            if (palette.isNotEmpty()) {
+                appendLine("- **Palette Swatches**: ${palette.joinToString(", ") { "`$it`" }}")
+            }
+            appendLine()
+            appendLine("## Composition Layers (${scene.layers.size})")
+            scene.orderedLayers().forEachIndexed { z, layer ->
+                appendLine("- **Z=$z `${layer.name}`** [${layer.category.label}] — label: `${layer.semantic.displayLabel("unlabelled")}` (${layer.sceneShapes.size} shape(s), ${layer.sceneTexts.size} text(s), ${layer.sceneStrokes.size} stroke(s))")
             }
         }
     }
@@ -657,18 +774,26 @@ object PackageExporter {
         appendLine("</svg>")
     }
 
-    private fun buildOpenCodeSkillGuide(options: ExportOptions): String = buildString {
+    private fun buildOpenCodeSkillGuide(project: FramePilotProject, options: ExportOptions): String = buildString {
         appendLine("# OpenCode Implementation Guide for FramePilot Packages")
         appendLine()
         appendLine("1. Parse `project.json` as the single source of truth.")
-        appendLine("2. Render scenes in `orderIndex` order; within each scene render `layers` sorted by `orderIndex` ascending (0 = back).")
-        appendLine("3. Use top-left `(0, 0)` coordinates with `+X` right and `+Y` down.")
-        appendLine("4. Advance frame-by-frame drawings chronologically by `frames[i].orderIndex`, holding each cel for `exposureFrames / fps` seconds.")
-        appendLine("5. Evaluate `motionTracks` and `cameraTrack` on the same millisecond timebase (`0..effectiveDurationMs`).")
+        if (project.isStaticGraphic) {
+            appendLine("2. Deliverable is a **SINGLE-FRAME STATIC GRAPHIC** (`projectType == \"STATIC_GRAPHIC\"`, ${project.canvasWidth}×${project.canvasHeight}px)—**do NOT build a video, reel, or animation timeline**.")
+            appendLine("3. Render `layers` sorted by `orderIndex` ascending (0 = back) on top of `scene.background` (including any `imageUri` base image) using top-left `(0, 0)` coordinates with `+X` right and `+Y` down.")
+            appendLine("4. Export or code the final static graphic layout (HTML/CSS, Email HTML, SVG, Canvas, Compose, or PNG) matching `${project.canvasWidth}×${project.canvasHeight}px`.")
+        } else {
+            appendLine("2. Render scenes in `orderIndex` order; within each scene render `layers` sorted by `orderIndex` ascending (0 = back).")
+            appendLine("3. Use top-left `(0, 0)` coordinates with `+X` right and `+Y` down.")
+            appendLine("4. Advance frame-by-frame drawings chronologically by `frames[i].orderIndex`, holding each cel for `exposureFrames / fps` seconds.")
+            appendLine("5. Evaluate `motionTracks` and `cameraTrack` on the same millisecond timebase (`0..effectiveDurationMs`).")
+        }
         if (options.sketchAsDirectionOnly) {
-            appendLine("6. **Sketch Simplicity ≠ Output Visual Style**: Never copy rough sketch strokes or stick-figure simplicity into final rendered assets. Treat drawings and 2D stickman skeletons strictly as layout, pose, proportion, and motion direction, and follow the user's `skill.md` or production style guide instead.")
+            val stepNum = if (project.isStaticGraphic) 5 else 6
+            val nextStep = stepNum + 1
+            appendLine("$stepNum. **Sketch Simplicity ≠ Output Visual Style**: Never copy rough sketch strokes or placeholder geometry literally into final rendered assets unless asked. Treat drawings as layout, hierarchy, and placement direction, and follow the user's `skill.md` or production style guide instead.")
             if (options.externalStyleGuideNote.isNotBlank()) {
-                appendLine("7. **Target Style / `skill.md` Directive**: ${options.externalStyleGuideNote}")
+                appendLine("$nextStep. **Target Style / `skill.md` Directive**: ${options.externalStyleGuideNote}")
             }
         }
     }
@@ -677,13 +802,18 @@ object PackageExporter {
         Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
     ).indent("  ")
 
-    private fun buildSchemaJson(): String {
+    private fun buildSchemaJson(project: FramePilotProject): String {
         val map = linkedMapOf<String, Any>(
             "schema" to "https://framepilot.studio/schemas/project-v2.json",
             "schemaVersion" to CURRENT_SCHEMA_VERSION,
+            "projectType" to project.projectType.name,
             "coordinateSystem" to "origin=top-left (0,0), +X=right, +Y=down",
-            "requiredRootFields" to listOf("schemaVersion", "id", "name", "canvasWidth", "canvasHeight", "fps", "scenes"),
-            "timelineOrderingRule" to "Frames are ordered strictly by ascending orderIndex; visible number = sorted index + 1."
+            "requiredRootFields" to listOf("schemaVersion", "id", "name", "projectType", "canvasWidth", "canvasHeight", "scenes"),
+            "deliverableRule" to if (project.isStaticGraphic) {
+                "STATIC_GRAPHIC: Single-frame static design layout; ignore FPS, frame exposure holds, motionTracks, and cameraTrack."
+            } else {
+                "Frames are ordered strictly by ascending orderIndex; visible number = sorted index + 1."
+            }
         )
         return anyMapAdapter.toJson(map)
     }
@@ -694,12 +824,19 @@ object PackageExporter {
             "schemaVersion" to CURRENT_SCHEMA_VERSION,
             "projectId" to project.id,
             "projectName" to project.name,
-            "fps" to project.fps,
-            "sceneCount" to project.scenes.size,
-            "sketchAsDirectionOnly" to options.sketchAsDirectionOnly,
-            "externalStyleGuideNote" to options.externalStyleGuideNote,
-            "files" to fileList
+            "projectType" to project.projectType.name,
+            "deliverableType" to if (project.isStaticGraphic) "static_graphic" else "animation",
+            "canvasWidth" to project.canvasWidth,
+            "canvasHeight" to project.canvasHeight,
+            "aspectRatioLabel" to project.aspectRatioLabel
         )
+        if (!project.isStaticGraphic) {
+            map["fps"] = project.fps
+        }
+        map["sceneCount"] = project.scenes.size
+        map["sketchAsDirectionOnly"] = options.sketchAsDirectionOnly
+        map["externalStyleGuideNote"] = options.externalStyleGuideNote
+        map["files"] = fileList
         return anyMapAdapter.toJson(map)
     }
 }

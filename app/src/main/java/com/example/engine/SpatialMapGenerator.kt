@@ -109,18 +109,30 @@ object SpatialMapGenerator {
         val h = project.canvasHeight
         val orderedLayers = scene.orderedLayers()
 
-        sb.appendLine("# Spatial Coordinate Map — ${scene.name}")
+        sb.appendLine("# ${if (project.isStaticGraphic) "Static Layout & Spatial Coordinate Map" else "Spatial Coordinate Map"} — ${scene.name}")
         sb.appendLine()
         sb.appendLine("- **Project**: ${project.name} (`${project.id}`)")
+        if (project.isStaticGraphic) {
+            sb.appendLine("- **Deliverable Type**: **STATIC GRAPHIC / LAYOUT DESIGN DIRECTION (Single-frame — NOT a video, reel, or animation)**")
+            sb.appendLine("- **Mode**: Single-Frame Static Graphic / Quick Sketch")
+        }
         sb.appendLine("- **Scene ID**: `${scene.id}` (Order #${scene.orderIndex + 1})")
         sb.appendLine("- **Canvas Dimensions**: ${w}px × ${h}px (Aspect Ratio: ${project.aspectRatioLabel})")
-        sb.appendLine("- **Frame Rate**: ${project.fps} FPS | **Effective Duration**: ${scene.effectiveDurationMs(project.fps)} ms")
+        if (!project.isStaticGraphic) {
+            sb.appendLine("- **Frame Rate**: ${project.fps} FPS | **Effective Duration**: ${scene.effectiveDurationMs(project.fps)} ms")
+        } else if (project.creativeBrief.isNotBlank()) {
+            sb.appendLine("- **Creator Design Brief**: ${project.creativeBrief}")
+        }
         sb.appendLine("- **Coordinate Convention**: Origin `(0, 0)` at **TOP-LEFT**. `+X` increases **RIGHT** (`0..$w`, norm `0.0..1.0`). `+Y` increases **DOWNWARD** (`0..$h`, norm `0.0..1.0`).")
         sb.appendLine("- **Semantic Honesty Rule**: FramePilot does NOT invent object recognition. Any stroke or layer without a creator-authored description is explicitly marked `unlabelled`, while its exact geometric shape, dimensions, color, and polyline path are fully preserved.")
         if (sketchAsDirectionOnly) {
             val styleDirective = externalStyleGuideNote.trim()
             val styleSuffix = if (styleDirective.isNotBlank()) " Target style / skill.md: `$styleDirective`." else ""
-            sb.appendLine("- **Art Direction Rule (Direction Only)**: Rough strokes, simple shapes, and 2D stickman skeletons are **spatial, pose, and motion direction only**—never treat their sketch simplicity as the final rendering style. Follow the user's `skill.md` or polished production art direction instead.$styleSuffix")
+            if (project.isStaticGraphic) {
+                sb.appendLine("- **Art Direction Rule (Direction Only)**: Rough strokes and basic shapes are **spatial layout, visual hierarchy, and markup direction only**—never treat their sketch roughness as the final visual craft. Follow the user's `skill.md` or polished graphic design direction instead.$styleSuffix")
+            } else {
+                sb.appendLine("- **Art Direction Rule (Direction Only)**: Rough strokes, simple shapes, and 2D stickman skeletons are **spatial, pose, and motion direction only**—never treat their sketch simplicity as the final rendering style. Follow the user's `skill.md` or polished production art direction instead.$styleSuffix")
+            }
         } else {
             sb.appendLine("- **Art Direction Rule (Faithful Sketch Mode)**: Closely preserve the drawn strokes, shapes, and visual simplicity.")
         }
@@ -131,7 +143,7 @@ object SpatialMapGenerator {
         sb.appendLine("- **Type**: ${scene.background.type.label}")
         sb.appendLine("- **Primary Color**: `${scene.background.primaryColorHex}` | **Secondary Color**: `${scene.background.secondaryColorHex}`")
         if (!scene.background.imageUri.isNullOrBlank()) {
-            sb.appendLine("- **Reference/Background Image URI**: `${scene.background.imageUri}`")
+            sb.appendLine("- **Imported Base Image / Photo**: `${scene.background.imageUri}` (sketches and annotations sit on top of this image)")
         }
         if (scene.background.textureNote.isNotBlank()) {
             sb.appendLine("- **Texture / Atmosphere**: ${scene.background.textureNote}")
@@ -201,7 +213,8 @@ object SpatialMapGenerator {
             sb.appendLine("- **Represents**: ${layer.semantic.represents}")
         }
         if (layer.semantic.whatIsItDoing.isNotBlank()) {
-            sb.appendLine("- **Action / State**: ${layer.semantic.whatIsItDoing}")
+            val labelKey = if (project.isStaticGraphic) "Role in Design / Layout" else "Action / State"
+            sb.appendLine("- **$labelKey**: ${layer.semantic.whatIsItDoing}")
         }
         if (layer.semantic.whereLocated.isNotBlank()) {
             sb.appendLine("- **Creator Location Note**: ${layer.semantic.whereLocated}")
@@ -209,11 +222,13 @@ object SpatialMapGenerator {
         val behindLayer = orderedLayers.getOrNull(zIdx - 1)?.name ?: "Background"
         val frontLayer = orderedLayers.getOrNull(zIdx + 1)?.name ?: "Topmost (nothing in front)"
         sb.appendLine("- **Depth Relationship**: Behind = ${layer.semantic.behind.ifBlank { behindLayer }}; In Front = ${layer.semantic.inFrontOf.ifBlank { frontLayer }}")
-        if (layer.semantic.howShouldItMove.isNotBlank()) {
-            sb.appendLine("- **Intended Movement**: ${layer.semantic.howShouldItMove}")
-        }
-        if (layer.semantic.whatShouldHappenNext.isNotBlank()) {
-            sb.appendLine("- **What Happens Next**: ${layer.semantic.whatShouldHappenNext}")
+        if (!project.isStaticGraphic) {
+            if (layer.semantic.howShouldItMove.isNotBlank()) {
+                sb.appendLine("- **Intended Movement**: ${layer.semantic.howShouldItMove}")
+            }
+            if (layer.semantic.whatShouldHappenNext.isNotBlank()) {
+                sb.appendLine("- **What Happens Next**: ${layer.semantic.whatShouldHappenNext}")
+            }
         }
         if (layer.groups.isNotEmpty()) {
             sb.appendLine("- **Element Groups (${layer.groups.size})**: " + layer.groups.joinToString(", ") { "${it.name} (`${it.id}`)" })

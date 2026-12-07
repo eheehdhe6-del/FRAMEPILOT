@@ -1,6 +1,7 @@
 package com.example.ui.library
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.PackageImporter
@@ -8,6 +9,8 @@ import com.example.data.ProjectStore
 import com.example.data.ProjectSummary
 import com.example.data.SampleProjects
 import com.example.domain.model.AspectRatioPreset
+import com.example.domain.model.BackgroundType
+import com.example.domain.model.ProjectType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,27 +43,59 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun createProject(
         name: String,
+        projectType: ProjectType = ProjectType.ANIMATION,
         preset: AspectRatioPreset,
         customWidth: Int,
         customHeight: Int,
         fps: Int,
         startTutorial: Boolean,
+        creativeBrief: String = "",
+        initialImageUri: Uri? = null,
         onCreated: (String) -> Unit
     ) {
         viewModelScope.launch {
             val w = if (preset == AspectRatioPreset.CUSTOM) customWidth.coerceIn(256, 4096) else preset.width
             val h = if (preset == AspectRatioPreset.CUSTOM) customHeight.coerceIn(256, 4096) else preset.height
-            val proj = SampleProjects.createBlankProject(
+            val baseProj = SampleProjects.createBlankProject(
                 name = name,
                 width = w,
                 height = h,
-                aspectLabel = if (preset == AspectRatioPreset.CUSTOM) "${w}x${h}" else preset.shortCode,
-                fps = fps
-            ).copy(tutorialCompleted = !startTutorial)
-            store.saveProject(proj)
-            store.setTutorialCompleted(!startTutorial)
+                aspectLabel = if (preset == AspectRatioPreset.CUSTOM) "${w}×${h}" else preset.shortCode,
+                fps = fps,
+                projectType = projectType,
+                creativeBrief = creativeBrief
+            ).let { p ->
+                if (projectType == ProjectType.STATIC_GRAPHIC) {
+                    p.copy(tutorialCompleted = true)
+                } else {
+                    p.copy(tutorialCompleted = !startTutorial)
+                }
+            }
+            val copiedUri = if (initialImageUri != null) {
+                store.importBackgroundImage(baseProj.id, initialImageUri)
+            } else null
+
+            val finalProj = if (!copiedUri.isNullOrBlank()) {
+                baseProj.copy(
+                    scenes = baseProj.scenes.mapIndexed { idx, sc ->
+                        if (idx == 0) {
+                            sc.copy(
+                                background = sc.background.copy(
+                                    type = BackgroundType.IMAGE,
+                                    imageUri = copiedUri
+                                )
+                            )
+                        } else sc
+                    }
+                )
+            } else baseProj
+
+            store.saveProject(finalProj)
+            if (projectType == ProjectType.ANIMATION) {
+                store.setTutorialCompleted(!startTutorial)
+            }
             refresh()
-            onCreated(proj.id)
+            onCreated(finalProj.id)
         }
     }
 

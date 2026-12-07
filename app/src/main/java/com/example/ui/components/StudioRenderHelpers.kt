@@ -1,23 +1,40 @@
 package com.example.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
 import com.example.domain.model.AnimationFrame
 import com.example.domain.model.BackgroundType
 import com.example.domain.model.DrawingStroke
@@ -62,6 +79,71 @@ fun colorToHex(color: Color): String {
     return String.format("#%02X%02X%02X", r, g, b)
 }
 
+@Composable
+fun rememberSceneBackgroundBitmap(
+    imageUri: String?,
+    maxDim: Int = 2048
+): ImageBitmap? {
+    val context = LocalContext.current
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, key1 = imageUri, key2 = maxDim) {
+        if (imageUri.isNullOrBlank()) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val parsedUri = Uri.parse(imageUri)
+                fun openStream(): InputStream? {
+                    return if (parsedUri.scheme == "file" || parsedUri.scheme.isNullOrBlank()) {
+                        val path = parsedUri.path ?: imageUri
+                        val f = File(path)
+                        if (f.exists()) f.inputStream() else null
+                    } else {
+                        context.contentResolver.openInputStream(parsedUri)
+                    }
+                }
+
+                val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                openStream()?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+                val srcW = boundsOpts.outWidth
+                val srcH = boundsOpts.outHeight
+                if (srcW <= 0 || srcH <= 0) return@runCatching null
+
+                var sampleSize = 1
+                while (kotlin.math.max(srcW / sampleSize, srcH / sampleSize) > maxDim) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded = openStream()?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+                    ?: return@runCatching null
+
+                val rotationDeg = openStream()?.use { input ->
+                    runCatching {
+                        val exif = ExifInterface(input)
+                        when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                            else -> 0f
+                        }
+                    }.getOrDefault(0f)
+                } ?: 0f
+
+                val finalBitmap = if (rotationDeg != 0f) {
+                    val matrix = Matrix().apply { postRotate(rotationDeg) }
+                    Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
+                        if (it !== decoded) decoded.recycle()
+                    }
+                } else {
+                    decoded
+                }
+                finalBitmap.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    return bitmap
+}
+
 /**
  * Shared document-space renderer used across StudioCanvas, Project thumbnails, and Frame thumbnails.
  */
@@ -84,7 +166,8 @@ fun DrawScope.renderSceneDocument(
     highlightWholePose: Boolean = false,
     ghostPrevScene: Pair<Scene, AnimationFrame?>? = null,
     ghostNextScene: Pair<Scene, AnimationFrame?>? = null,
-    previousFrame2: AnimationFrame? = null
+    previousFrame2: AnimationFrame? = null,
+    backgroundImage: ImageBitmap? = null
 ) {
     val w = project.canvasWidth.toFloat().coerceAtLeast(1f)
     val h = project.canvasHeight.toFloat().coerceAtLeast(1f)
@@ -110,6 +193,21 @@ fun DrawScope.renderSceneDocument(
         else -> {
             drawRect(color = primaryBg, topLeft = Offset.Zero, size = Size(w, h))
         }
+    }
+
+    if (scene.background.type == BackgroundType.IMAGE && backgroundImage != null) {
+        val imgW = backgroundImage.width.toFloat().coerceAtLeast(1f)
+        val imgH = backgroundImage.height.toFloat().coerceAtLeast(1f)
+        val fitScale = min(w / imgW, h / imgH)
+        val dstW = (imgW * fitScale).toInt().coerceAtLeast(1)
+        val dstH = (imgH * fitScale).toInt().coerceAtLeast(1)
+        val dstX = ((w - dstW) / 2f).toInt()
+        val dstY = ((h - dstH) / 2f).toInt()
+        drawImage(
+            image = backgroundImage,
+            dstOffset = IntOffset(dstX, dstY),
+            dstSize = IntSize(dstW, dstH)
+        )
     }
 
     val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, activeFrame)
@@ -915,7 +1013,11 @@ fun DrawScope.drawSkeletonPose(
     }
 }
 
-fun DrawScope.renderProjectThumbnail(project: FramePilotProject, textMeasurer: TextMeasurer) {
+fun DrawScope.renderProjectThumbnail(
+    project: FramePilotProject,
+    textMeasurer: TextMeasurer,
+    backgroundImage: ImageBitmap? = null
+) {
     val scene = project.scenes.sortedBy { it.orderIndex }.firstOrNull() ?: return
     val frame = TimelineEngine.normalizeOrder(scene.frames).firstOrNull()
     val docW = project.canvasWidth.toFloat().coerceAtLeast(1f)
@@ -933,7 +1035,8 @@ fun DrawScope.renderProjectThumbnail(project: FramePilotProject, textMeasurer: T
             scene = scene,
             activeFrame = frame,
             textMeasurer = textMeasurer,
-            showPoseSkeleton = false
+            showPoseSkeleton = false,
+            backgroundImage = backgroundImage
         )
     }
 }

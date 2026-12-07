@@ -1,6 +1,7 @@
 package com.example.ui.studio
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ProjectStore
@@ -181,6 +182,7 @@ data class StudioUiState(
     val brushOpacity: Float = 1f,
     val viewport: CanvasViewportState = CanvasViewportState(),
     val hasCustomViewport: Boolean = false,
+    val canvasFillScreen: Boolean = false,
     val isCanvasFullscreen: Boolean = false,
     val hideToolsInFullscreen: Boolean = false,
     val showGrid: Boolean = false,
@@ -205,6 +207,9 @@ data class StudioUiState(
     val tutorialStep: Int? = null,
     val snackbarMessage: String? = null
 ) {
+    val isStaticProject: Boolean
+        get() = project?.isStaticGraphic == true
+
     val activeScene: Scene?
         get() = project?.scenes?.find { it.id == activeSceneId } ?: project?.scenes?.firstOrNull()
 
@@ -292,6 +297,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var autosaveJob: Job? = null
     private var playbackJob: Job? = null
     private var quickShapeBadgeJob: Job? = null
+    private var storeEpochAtLoad: Long = ProjectStore.currentEpoch()
 
     private val _uiState = MutableStateFlow(StudioUiState())
     val uiState: StateFlow<StudioUiState> = _uiState.asStateFlow()
@@ -305,6 +311,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun loadProject(projectId: String) {
+        storeEpochAtLoad = ProjectStore.currentEpoch()
         viewModelScope.launch {
             undoRedo.clear()
             _uiState.update { it.copy(isLoading = true) }
@@ -407,6 +414,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private suspend fun flushSaveInternal() {
         val proj = _uiState.value.project ?: return
+        if (ProjectStore.currentEpoch() != storeEpochAtLoad) return
         _uiState.update { it.copy(saveStatus = SaveStatus.SAVING) }
         val saved = store.saveProject(proj)
         _uiState.update {
@@ -502,14 +510,32 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun fitCanvasToViewport(viewWidth: Float, viewHeight: Float) {
         val st = _uiState.value
         val proj = st.project ?: return
-        val fitted = CanvasTransformEngine.fitToViewport(
-            docWidth = proj.canvasWidth,
-            docHeight = proj.canvasHeight,
-            viewportWidth = viewWidth,
-            viewportHeight = viewHeight,
-            paddingPx = if (st.isCanvasFullscreen) 6f else 12f
-        )
+        val fitted = if (st.canvasFillScreen) {
+            CanvasTransformEngine.fillToViewport(
+                docWidth = proj.canvasWidth,
+                docHeight = proj.canvasHeight,
+                viewportWidth = viewWidth,
+                viewportHeight = viewHeight
+            )
+        } else {
+            CanvasTransformEngine.fitToViewport(
+                docWidth = proj.canvasWidth,
+                docHeight = proj.canvasHeight,
+                viewportWidth = viewWidth,
+                viewportHeight = viewHeight,
+                paddingPx = 0f
+            )
+        }
         _uiState.update { it.copy(viewport = fitted, hasCustomViewport = false) }
+    }
+
+    fun toggleCanvasFillScreen() {
+        _uiState.update { st ->
+            st.copy(
+                canvasFillScreen = !st.canvasFillScreen,
+                hasCustomViewport = false
+            )
+        }
     }
 
     fun toggleCanvasFullscreen() {
@@ -1506,14 +1532,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun createLayer(name: String, category: LayerCategory, isStatic: Boolean? = null) {
-        val actualIsStatic = isStatic ?: (category == LayerCategory.BACKGROUND)
+        val isStaticProj = _uiState.value.isStaticProject
+        val actualIsStatic = if (isStaticProj) true else (isStatic ?: (category == LayerCategory.BACKGROUND))
         val newLayer = Layer(
             id = UUID.randomUUID().toString(),
             name = name.trim().ifBlank { category.label },
             category = category,
             isStatic = actualIsStatic,
             orderIndex = (_uiState.value.activeScene?.layers?.maxOfOrNull { it.orderIndex } ?: -1) + 1,
-            skeletonPose = if (category == LayerCategory.CHARACTER) {
+            skeletonPose = if (!isStaticProj && category == LayerCategory.CHARACTER) {
                 SkeletonPose(name = "Starter Pose", joints = defaultStickmanJoints(540f, 960f))
             } else null
         )
@@ -1638,6 +1665,37 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateBackground(spec: BackgroundSpec) {
         mutateActiveScene { scene -> scene.copy(background = spec) }
+    }
+
+    fun importBackgroundImageFromUri(uri: Uri) {
+        val proj = _uiState.value.project ?: return
+        viewModelScope.launch {
+            val savedPath = store.importBackgroundImage(proj.id, uri) ?: uri.toString()
+            mutateActiveScene { scene ->
+                scene.copy(
+                    background = scene.background.copy(
+                        type = BackgroundType.IMAGE,
+                        imageUri = savedPath,
+                        environmentDescription = scene.background.environmentDescription.ifBlank {
+                            "Imported base image / photo for layout and markup"
+                        }
+                    )
+                )
+            }
+            showToast("Image imported onto canvas — sketch or mark up on top")
+        }
+    }
+
+    fun removeBackgroundImage() {
+        mutateActiveScene { scene ->
+            scene.copy(
+                background = scene.background.copy(
+                    imageUri = null,
+                    type = BackgroundType.SOLID
+                )
+            )
+        }
+        showToast("Background image removed")
     }
 
     fun updateLayerSemantic(layerId: String, semantic: SemanticInfo) {
@@ -2934,6 +2992,35 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 audioPlan = audioPlan,
                 transitionOut = SceneTransition(SceneTransitionType.CUT, 0L),
                 notes = notes
+            )
+        }
+    }
+
+    fun updateStaticCanvasSpecs(
+        width: Int,
+        height: Int,
+        aspectLabel: String,
+        brief: String,
+        notes: String
+    ) {
+        val w = width.coerceIn(240, 4096)
+        val h = height.coerceIn(240, 4096)
+        val sceneId = _uiState.value.activeScene?.id
+        mutateProject { proj ->
+            proj.copy(
+                canvasWidth = w,
+                canvasHeight = h,
+                aspectRatioLabel = aspectLabel.trim().ifBlank { "${w}×${h}" },
+                creativeBrief = brief.trim(),
+                scenes = proj.scenes.map { sc ->
+                    if (sc.id == sceneId) sc.copy(notes = notes.trim()) else sc
+                }
+            )
+        }
+        _uiState.update {
+            it.copy(
+                hasCustomViewport = false,
+                snackbarMessage = "Updated canvas (${w}×${h}px) & design brief"
             )
         }
     }

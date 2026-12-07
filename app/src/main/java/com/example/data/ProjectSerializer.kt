@@ -44,12 +44,19 @@ object ProjectSerializer {
     }
 
     fun normalizeProject(project: FramePilotProject): FramePilotProject {
+        val isStaticProj = project.isStaticGraphic
         val normalizedScenes = project.scenes
             .sortedBy { it.orderIndex }
             .mapIndexed { sIdx, scene ->
                 val normalizedLayers = scene.layers
                     .sortedBy { it.orderIndex }
-                    .mapIndexed { lIdx, layer -> layer.copy(orderIndex = lIdx) }
+                    .mapIndexed { lIdx, layer ->
+                        if (isStaticProj && !layer.isStatic) {
+                            layer.copy(orderIndex = lIdx, isStatic = true)
+                        } else {
+                            layer.copy(orderIndex = lIdx)
+                        }
+                    }
                 val normalizedFrames = if (scene.frames.isEmpty()) {
                     listOf(AnimationFrame(orderIndex = 0, exposureFrames = 1))
                 } else {

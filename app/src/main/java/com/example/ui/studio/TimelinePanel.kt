@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -77,21 +76,7 @@ import com.example.domain.model.Scene
 import com.example.domain.model.StudioMode
 import com.example.engine.TimelineEngine
 import com.example.ui.components.renderSceneDocument
-import com.example.ui.theme.InkCharcoal
-import com.example.ui.theme.InkSlate
-import com.example.ui.theme.PaperBorder
-import com.example.ui.theme.PaperCream
-import com.example.ui.theme.PaperLinen
-import com.example.ui.theme.PaperSheet
-import com.example.ui.theme.StudioButterSoft
-import com.example.ui.theme.StudioCoral
-import com.example.ui.theme.StudioCoralSoft
-import com.example.ui.theme.StudioLavender
-import com.example.ui.theme.StudioLavenderSoft
-import com.example.ui.theme.StudioMint
-import com.example.ui.theme.StudioMintSoft
-import com.example.ui.theme.StudioSky
-import com.example.ui.theme.StudioSkySoft
+import com.example.ui.theme.StudioTheme
 import kotlin.math.min
 
 @Composable
@@ -102,6 +87,7 @@ fun TimelinePanel(
 ) {
     val project = state.project ?: return
     val scene = state.activeScene ?: return
+    val colors = StudioTheme.colors
     val orderedFrames = remember(scene.frames) { TimelineEngine.normalizeOrder(scene.frames) }
     val selectedIdx = orderedFrames.indexOfFirst { it.id == state.selectedFrameId }.coerceAtLeast(0)
     val selectedFrame = orderedFrames.getOrNull(selectedIdx)
@@ -110,10 +96,10 @@ fun TimelinePanel(
     var showFrameNoteDialog by remember { mutableStateOf(false) }
 
     Surface(
-        color = PaperSheet,
-        border = BorderStroke(0.75.dp, PaperBorder),
+        color = colors.surface,
+        border = BorderStroke(0.75.dp, colors.border),
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        shadowElevation = 8.dp,
+        shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
@@ -126,21 +112,21 @@ fun TimelinePanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { viewModel.toggleTimelineExpanded() }
-                    .padding(top = 5.dp, bottom = 2.dp),
+                    .padding(top = 4.dp, bottom = 1.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 34.dp, height = 3.5.dp)
-                        .background(PaperBorder.copy(alpha = 0.95f), CircleShape)
+                        .size(width = 34.dp, height = 3.dp)
+                        .background(colors.border.copy(alpha = 0.95f), CircleShape)
                 )
             }
 
-            // Compact Playback & Collapse Bar (Always visible)
+            // Compact Playback & Collapse Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .padding(horizontal = 8.dp, vertical = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -154,17 +140,17 @@ fun TimelinePanel(
                     IconButton(
                         onClick = { viewModel.stepFrame(-1) },
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .testTag("timeline_prev_frame")
                     ) {
-                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous frame", tint = InkCharcoal)
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous frame", tint = colors.ink)
                     }
 
                     Surface(
                         shape = CircleShape,
-                        color = if (state.isPlaying) StudioLavender else StudioCoral,
+                        color = if (state.isPlaying) colors.lavender else colors.coral,
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(36.dp)
                             .clickable { viewModel.togglePlayPause() }
                             .testTag("timeline_play_pause")
                     ) {
@@ -172,7 +158,7 @@ fun TimelinePanel(
                             Icon(
                                 if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = if (state.isPlaying) "Pause" else "Play",
-                                tint = PaperSheet
+                                tint = colors.onAccent
                             )
                         }
                     }
@@ -180,46 +166,46 @@ fun TimelinePanel(
                     IconButton(
                         onClick = { viewModel.stopPlayback() },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .testTag("timeline_stop")
                     ) {
-                        Icon(Icons.Rounded.Stop, contentDescription = "Stop playback", tint = InkCharcoal, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.Stop, contentDescription = "Stop playback", tint = colors.ink, modifier = Modifier.size(18.dp))
                     }
 
                     IconButton(
                         onClick = { viewModel.stepFrame(1) },
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .testTag("timeline_next_frame")
                     ) {
-                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next frame", tint = InkCharcoal)
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next frame", tint = colors.ink)
                     }
 
                     IconButton(
                         onClick = { viewModel.toggleReversePlayback() },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .testTag("timeline_reverse_toggle")
                     ) {
                         Icon(
                             Icons.Rounded.FastRewind,
                             contentDescription = "Reverse playback",
-                            tint = if (state.reversePlayback) StudioCoral else InkSlate,
-                            modifier = Modifier.size(19.dp)
+                            tint = if (state.reversePlayback) colors.coral else colors.inkSlate,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
                     IconButton(
                         onClick = { viewModel.toggleLoop() },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .testTag("timeline_loop_toggle")
                     ) {
                         Icon(
                             Icons.Rounded.Loop,
                             contentDescription = "Loop playback",
-                            tint = if (state.loopPlayback) StudioMint else InkSlate,
-                            modifier = Modifier.size(18.dp)
+                            tint = if (state.loopPlayback) colors.mint else colors.inkSlate,
+                            modifier = Modifier.size(17.dp)
                         )
                     }
 
@@ -237,7 +223,7 @@ fun TimelinePanel(
                     Text(
                         displayText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = InkCharcoal,
+                        color = colors.ink,
                         maxLines = 1,
                         modifier = Modifier
                             .padding(start = 2.dp, end = 4.dp)
@@ -249,31 +235,33 @@ fun TimelinePanel(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    // Toggle Single Scene vs Connected Whole Reel editing
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (state.connectedScenesMode) StudioMintSoft else PaperLinen,
-                        border = if (state.connectedScenesMode) BorderStroke(1.dp, StudioMint.copy(alpha = 0.5f)) else null,
+                        color = if (state.connectedScenesMode) colors.mintSoft else colors.well,
+                        border = BorderStroke(
+                            0.75.dp,
+                            if (state.connectedScenesMode) colors.mint.copy(alpha = 0.55f) else colors.border
+                        ),
                         modifier = Modifier
                             .clickable { viewModel.toggleConnectedScenesMode() }
                             .testTag("timeline_connected_mode_toggle")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(
                                 Icons.Rounded.ViewCarousel,
                                 contentDescription = "Whole Reel connected mode",
-                                tint = if (state.connectedScenesMode) StudioMint else InkSlate,
+                                tint = if (state.connectedScenesMode) colors.mint else colors.inkSlate,
                                 modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 if (state.connectedScenesMode) "Reel" else "Scene",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (state.connectedScenesMode) StudioMint else InkSlate
+                                color = if (state.connectedScenesMode) colors.mint else colors.inkSlate
                             )
                         }
                     }
@@ -281,22 +269,22 @@ fun TimelinePanel(
                     IconButton(
                         onClick = { viewModel.openSheet(StudioSheet.LAYERS) },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .testTag("timeline_layers_button")
                     ) {
-                        Icon(Icons.Rounded.Layers, contentDescription = "Layers", tint = StudioSky, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.Layers, contentDescription = "Layers", tint = colors.sky, modifier = Modifier.size(18.dp))
                     }
 
                     IconButton(
                         onClick = { viewModel.toggleTimelineExpanded() },
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .testTag("timeline_collapse_toggle")
                     ) {
                         Icon(
                             if (state.timelineExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
                             contentDescription = "Expand or collapse timeline",
-                            tint = InkCharcoal
+                            tint = colors.ink
                         )
                     }
                 }
@@ -307,8 +295,8 @@ fun TimelinePanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(PaperCream)
-                        .padding(bottom = 4.dp)
+                        .background(colors.well)
+                        .padding(top = 3.dp, bottom = 4.dp)
                 ) {
                     if (state.connectedScenesMode) {
                         ConnectedReelSequenceBar(state = state, viewModel = viewModel)
@@ -318,7 +306,6 @@ fun TimelinePanel(
                         val currentRange = frameRanges.getOrNull(selectedIdx)
                         val isStaticLayer = state.selectedLayer?.effectiveIsStatic == true
 
-                        // Frame Operations Strip
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -330,32 +317,31 @@ fun TimelinePanel(
                             TimelineActionChip(
                                 label = "Blank +",
                                 icon = Icons.Rounded.Add,
-                                containerColor = StudioCoralSoft,
-                                contentColor = StudioCoral,
+                                containerColor = colors.coralSoft,
+                                contentColor = colors.coral,
                                 testTag = "frame_add_blank",
                                 onClick = { viewModel.addBlankFrameAfterSelected() }
                             )
                             TimelineActionChip(
                                 label = "Duplicate",
                                 icon = Icons.Rounded.ContentCopy,
-                                containerColor = StudioLavenderSoft,
-                                contentColor = StudioLavender,
+                                containerColor = colors.lavenderSoft,
+                                contentColor = colors.lavender,
                                 testTag = "frame_duplicate",
                                 onClick = { viewModel.duplicateSelectedFrame() }
                             )
                             if (selectedFrame != null) {
                                 if (isStaticLayer) {
-                                    // Static layer indicator with quick toggle
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = StudioSkySoft,
-                                        border = BorderStroke(1.dp, StudioSky.copy(alpha = 0.45f)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = colors.skySoft,
+                                        border = BorderStroke(0.75.dp, colors.sky.copy(alpha = 0.45f)),
                                         modifier = Modifier.clickable {
                                             state.selectedLayer?.id?.let { viewModel.toggleLayerStatic(it) }
                                         }
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
@@ -363,12 +349,11 @@ fun TimelinePanel(
                                                 "Static: '${state.selectedLayer?.name}' (Holds Scene)",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = StudioSky
+                                                color = colors.sky
                                             )
                                         }
                                     }
                                 } else {
-                                    // Independent exposure duration selector for animated layer
                                     val layerHold = selectedFrame.exposureForLayer(state.selectedLayerId)
                                     val rangeText = if (currentRange != null && layerHold > 1) {
                                         "f${currentRange.startTick}–${currentRange.endTick} (${layerHold}f)"
@@ -378,44 +363,45 @@ fun TimelinePanel(
                                         "Hold ${layerHold}f"
                                     }
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = PaperSheet,
-                                        border = BorderStroke(1.dp, PaperBorder)
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = colors.surfaceElevated,
+                                        border = BorderStroke(0.75.dp, colors.border)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 "−",
                                                 style = MaterialTheme.typography.titleSmall,
+                                                color = colors.ink,
                                                 modifier = Modifier
                                                     .clickable {
                                                         viewModel.setSelectedLayerExposure((layerHold - 1).coerceAtLeast(1))
                                                     }
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    .padding(horizontal = 9.dp, vertical = 4.dp)
                                             )
                                             Text(
                                                 rangeText,
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = InkCharcoal
+                                                color = colors.ink
                                             )
                                             Text(
                                                 "+",
                                                 style = MaterialTheme.typography.titleSmall,
+                                                color = colors.ink,
                                                 modifier = Modifier
                                                     .clickable {
                                                         viewModel.setSelectedLayerExposure(layerHold + 1)
                                                     }
-                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                    .padding(horizontal = 9.dp, vertical = 4.dp)
                                             )
                                         }
                                     }
                                 }
 
-                                // Move Left / Right reorder
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = PaperSheet,
-                                    border = BorderStroke(1.dp, PaperBorder)
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = colors.surfaceElevated,
+                                    border = BorderStroke(0.75.dp, colors.border)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
@@ -425,16 +411,16 @@ fun TimelinePanel(
                                                 .clickable(enabled = selectedIdx > 0) {
                                                     viewModel.reorderFrame(selectedIdx, selectedIdx - 1)
                                                 }
-                                                .padding(6.dp)
-                                                .size(18.dp)
+                                                .padding(5.dp)
+                                                .size(16.dp)
                                                 .testTag("frame_move_left"),
-                                            tint = if (selectedIdx > 0) InkCharcoal else InkSlate.copy(alpha = 0.3f)
+                                            tint = if (selectedIdx > 0) colors.ink else colors.inkSlate.copy(alpha = 0.3f)
                                         )
                                         Icon(
                                             Icons.Rounded.SwapHoriz,
                                             contentDescription = null,
-                                            tint = InkSlate,
-                                            modifier = Modifier.size(14.dp)
+                                            tint = colors.inkSlate,
+                                            modifier = Modifier.size(13.dp)
                                         )
                                         Icon(
                                             Icons.AutoMirrored.Rounded.KeyboardArrowRight,
@@ -443,10 +429,10 @@ fun TimelinePanel(
                                                 .clickable(enabled = selectedIdx < orderedFrames.lastIndex) {
                                                     viewModel.reorderFrame(selectedIdx, selectedIdx + 1)
                                                 }
-                                                .padding(6.dp)
-                                                .size(18.dp)
+                                                .padding(5.dp)
+                                                .size(16.dp)
                                                 .testTag("frame_move_right"),
-                                            tint = if (selectedIdx < orderedFrames.lastIndex) InkCharcoal else InkSlate.copy(alpha = 0.3f)
+                                            tint = if (selectedIdx < orderedFrames.lastIndex) colors.ink else colors.inkSlate.copy(alpha = 0.3f)
                                         )
                                     }
                                 }
@@ -454,8 +440,8 @@ fun TimelinePanel(
                                 TimelineActionChip(
                                     label = if (selectedFrame.note.isBlank()) "Note" else "Note ✓",
                                     icon = Icons.Rounded.EditNote,
-                                    containerColor = StudioButterSoft,
-                                    contentColor = InkCharcoal,
+                                    containerColor = colors.butterSoft,
+                                    contentColor = colors.butter,
                                     testTag = "frame_note_button",
                                     onClick = { showFrameNoteDialog = true }
                                 )
@@ -463,8 +449,8 @@ fun TimelinePanel(
                                 TimelineActionChip(
                                     label = "Clear Cel",
                                     icon = Icons.Rounded.DeleteOutline,
-                                    containerColor = PaperSheet,
-                                    contentColor = StudioCoral,
+                                    containerColor = colors.surfaceElevated,
+                                    contentColor = colors.coral,
                                     testTag = "frame_clear_cel",
                                     onClick = { viewModel.clearActiveLayerOrFrame() }
                                 )
@@ -472,15 +458,14 @@ fun TimelinePanel(
                                 TimelineActionChip(
                                     label = "Delete",
                                     icon = Icons.Rounded.DeleteOutline,
-                                    containerColor = PaperSheet,
-                                    contentColor = MaterialTheme.colorScheme.error,
+                                    containerColor = colors.surfaceElevated,
+                                    contentColor = colors.error,
                                     testTag = "frame_delete",
                                     onClick = { viewModel.deleteSelectedFrame() }
                                 )
                             }
                         }
 
-                        // Chronological Frame Thumbnail Strip (Left -> Right: 1, 2, 3...)
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -502,7 +487,6 @@ fun TimelinePanel(
                             }
                         }
                     } else {
-                        // Unified Multi-Track Timeline (same timebase!)
                         UnifiedTracksView(
                             project = project,
                             scene = scene,
@@ -564,21 +548,22 @@ private fun TimelineActionChip(
     testTag: String,
     onClick: () -> Unit
 ) {
+    val colors = StudioTheme.colors
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, PaperBorder),
+        border = BorderStroke(0.75.dp, colors.border),
         modifier = Modifier
             .clickable(onClick = onClick)
             .testTag(testTag)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = contentColor)
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(14.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = contentColor)
         }
     }
 }
@@ -592,14 +577,15 @@ private fun FrameThumbnailCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val colors = StudioTheme.colors
     val textMeasurer = rememberTextMeasurer()
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = PaperSheet,
-        border = BorderStroke(if (isSelected) 2.5.dp else 1.dp, if (isSelected) StudioCoral else PaperBorder),
-        shadowElevation = if (isSelected) 3.dp else 0.dp,
+        color = colors.surfaceElevated,
+        border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) colors.coral else colors.border),
+        shadowElevation = if (isSelected) 4.dp else 0.dp,
         modifier = Modifier
-            .size(width = 66.dp, height = 74.dp)
+            .size(width = 60.dp, height = 64.dp)
             .clickable(onClick = onClick)
             .testTag("frame_card_$visibleNumber")
     ) {
@@ -607,8 +593,8 @@ private fun FrameThumbnailCard(
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(4.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .padding(3.dp)
+                    .clip(RoundedCornerShape(9.dp))
             ) {
                 val docW = project.canvasWidth.toFloat().coerceAtLeast(1f)
                 val docH = project.canvasHeight.toFloat().coerceAtLeast(1f)
@@ -629,35 +615,33 @@ private fun FrameThumbnailCard(
                 }
             }
 
-            // Visible sequential number badge (1, 2, 3...)
             Surface(
                 shape = RoundedCornerShape(bottomEnd = 8.dp),
-                color = if (isSelected) StudioCoral else InkCharcoal.copy(alpha = 0.78f),
+                color = if (isSelected) colors.coral else Color(0xCC0D1018),
                 modifier = Modifier.align(Alignment.TopStart)
             ) {
                 Text(
                     "$visibleNumber",
                     style = MaterialTheme.typography.labelSmall,
-                    color = PaperSheet,
+                    color = colors.onAccent,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                 )
             }
 
-            // Exposure duration badge
             if (frame.exposureFrames > 1) {
                 Surface(
                     shape = CircleShape,
-                    color = StudioLavenderSoft,
+                    color = colors.lavenderSoft,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(4.dp)
+                        .padding(3.dp)
                 ) {
                     Text(
                         "${frame.exposureFrames}f",
                         style = MaterialTheme.typography.labelSmall,
-                        color = StudioLavender,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        color = colors.lavender,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                     )
                 }
             }
@@ -666,9 +650,9 @@ private fun FrameThumbnailCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                        .size(7.dp)
-                        .background(StudioMint, CircleShape)
+                        .padding(4.dp)
+                        .size(6.dp)
+                        .background(colors.mint, CircleShape)
                 )
             }
         }
@@ -686,19 +670,19 @@ private fun UnifiedTracksView(
     onAddMotion: () -> Unit,
     onQuickCameraZoom: () -> Unit
 ) {
+    val colors = StudioTheme.colors
     val totalMs = scene.effectiveDurationMs(project.fps).coerceAtLeast(500L)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        // Scrubber slider on shared timebase
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "${playheadMs}ms",
                 style = MaterialTheme.typography.labelSmall,
-                color = StudioLavender
+                color = colors.lavender
             )
             Slider(
                 value = playheadMs.toFloat(),
@@ -706,41 +690,38 @@ private fun UnifiedTracksView(
                 valueRange = 0f..totalMs.toFloat(),
                 modifier = Modifier
                     .weight(1f)
-                    .height(28.dp)
+                    .height(26.dp)
             )
             TimelineActionChip(
                 label = "+ Motion",
                 icon = Icons.Rounded.Add,
-                containerColor = StudioLavenderSoft,
-                contentColor = StudioLavender,
+                containerColor = colors.lavenderSoft,
+                contentColor = colors.lavender,
                 testTag = "timeline_add_motion",
                 onClick = onAddMotion
             )
         }
 
-        // Track lanes
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Drawing Track pill
             TrackLanePill(
                 title = "Drawing Cels",
                 subtitle = "${scene.frames.size} frame(s) · ${scene.totalExposureTicks()} ticks",
-                color = StudioCoralSoft,
-                accent = StudioCoral,
+                color = colors.coralSoft,
+                accent = colors.coral,
                 selected = false,
                 onClick = {}
             )
 
-            // Motion Tracks
             scene.motionTracks.forEach { track ->
                 val color = when (track.actionType) {
-                    MotionActionType.ORBIT, MotionActionType.FOLLOW_PATH -> StudioLavenderSoft to StudioLavender
-                    MotionActionType.MORPH, MotionActionType.PARTICLES -> StudioMintSoft to StudioMint
-                    else -> StudioSkySoft to StudioSky
+                    MotionActionType.ORBIT, MotionActionType.FOLLOW_PATH -> colors.lavenderSoft to colors.lavender
+                    MotionActionType.MORPH, MotionActionType.PARTICLES -> colors.mintSoft to colors.mint
+                    else -> colors.skySoft to colors.sky
                 }
                 TrackLanePill(
                     title = track.name,
@@ -752,12 +733,11 @@ private fun UnifiedTracksView(
                 )
             }
 
-            // Camera Track pill
             TrackLanePill(
                 title = "Camera",
                 subtitle = if (scene.cameraTrack.keyframes.isEmpty()) "Tap to add zoom" else "${scene.cameraTrack.keyframes.size} keyframe(s)",
-                color = StudioButterSoft,
-                accent = InkCharcoal,
+                color = colors.butterSoft,
+                accent = colors.butter,
                 icon = Icons.Rounded.Videocam,
                 selected = false,
                 onClick = onQuickCameraZoom
@@ -776,16 +756,17 @@ private fun TrackLanePill(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     onClick: () -> Unit
 ) {
+    val colors = StudioTheme.colors
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = color,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) accent else PaperBorder),
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) accent else colors.border),
         modifier = Modifier
             .width(164.dp)
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -793,8 +774,8 @@ private fun TrackLanePill(
                 Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
             }
             Column {
-                Text(title, style = MaterialTheme.typography.labelLarge, color = InkCharcoal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = InkSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = MaterialTheme.typography.labelLarge, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.inkSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -805,7 +786,7 @@ private fun ConnectedReelSequenceBar(
     state: StudioUiState,
     viewModel: StudioViewModel
 ) {
-    val project = state.project ?: return
+    val colors = StudioTheme.colors
     val activeScene = state.activeScene ?: return
     val orderedScenes = state.orderedScenes()
     val activeIdx = orderedScenes.indexOfFirst { it.id == activeScene.id }.coerceAtLeast(0)
@@ -815,8 +796,8 @@ private fun ConnectedReelSequenceBar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(StudioMintSoft.copy(alpha = 0.45f))
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .background(colors.mintSoft.copy(alpha = 0.45f))
+            .padding(horizontal = 12.dp, vertical = 5.dp)
             .testTag("connected_reel_sequence_bar"),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -829,7 +810,7 @@ private fun ConnectedReelSequenceBar(
                 "Reel",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                color = StudioMint
+                color = colors.mint
             )
             Slider(
                 value = curGlobalMs.toFloat(),
@@ -837,13 +818,13 @@ private fun ConnectedReelSequenceBar(
                 valueRange = 0f..totalGlobalMs.toFloat(),
                 modifier = Modifier
                     .weight(1f)
-                    .height(24.dp)
+                    .height(22.dp)
                     .testTag("timeline_global_reel_slider")
             )
             Text(
                 "${String.format("%.1fs", curGlobalMs / 1000f)}/${String.format("%.1fs", totalGlobalMs / 1000f)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = InkCharcoal
+                color = colors.ink
             )
         }
 
@@ -858,14 +839,14 @@ private fun ConnectedReelSequenceBar(
                 val isSelected = sc.id == activeScene.id
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) StudioCoralSoft else PaperSheet,
-                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) StudioCoral else PaperBorder),
+                    color = if (isSelected) colors.coralSoft else colors.surfaceElevated,
+                    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) colors.coral else colors.border),
                     modifier = Modifier
                         .clickable { viewModel.selectScene(sc.id) }
                         .testTag("timeline_connected_scene_${sc.id}")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -873,13 +854,13 @@ private fun ConnectedReelSequenceBar(
                             "${idx + 1}. ${sc.name}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) StudioCoral else InkCharcoal
+                            color = if (isSelected) colors.coral else colors.ink
                         )
                         if (isSelected && orderedScenes.size > 1) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                                 contentDescription = "Move scene earlier",
-                                tint = if (activeIdx > 0) InkCharcoal else InkSlate.copy(alpha = 0.3f),
+                                tint = if (activeIdx > 0) colors.ink else colors.inkSlate.copy(alpha = 0.3f),
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clickable(enabled = activeIdx > 0) {
@@ -890,7 +871,7 @@ private fun ConnectedReelSequenceBar(
                             Icon(
                                 Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                 contentDescription = "Move scene later",
-                                tint = if (activeIdx < orderedScenes.lastIndex) InkCharcoal else InkSlate.copy(alpha = 0.3f),
+                                tint = if (activeIdx < orderedScenes.lastIndex) colors.ink else colors.inkSlate.copy(alpha = 0.3f),
                                 modifier = Modifier
                                     .size(16.dp)
                                     .clickable(enabled = activeIdx < orderedScenes.lastIndex) {
@@ -906,16 +887,16 @@ private fun ConnectedReelSequenceBar(
             TimelineActionChip(
                 label = "+ Cut",
                 icon = Icons.Rounded.Add,
-                containerColor = PaperSheet,
-                contentColor = StudioCoral,
+                containerColor = colors.surfaceElevated,
+                contentColor = colors.coral,
                 testTag = "timeline_insert_cut_scene",
                 onClick = { viewModel.insertBlankSceneAfter(activeScene.id) }
             )
             TimelineActionChip(
                 label = "Fade",
                 icon = Icons.Rounded.Flip,
-                containerColor = StudioLavenderSoft,
-                contentColor = StudioLavender,
+                containerColor = colors.lavenderSoft,
+                contentColor = colors.lavender,
                 testTag = "timeline_add_fade_button",
                 onClick = { viewModel.addSceneFadeEffect(fadeIn = true, fadeOut = true) }
             )
@@ -923,8 +904,8 @@ private fun ConnectedReelSequenceBar(
                 TimelineActionChip(
                     label = "Merge All",
                     icon = Icons.Rounded.SwapHoriz,
-                    containerColor = StudioButterSoft,
-                    contentColor = InkCharcoal,
+                    containerColor = colors.butterSoft,
+                    contentColor = colors.butter,
                     testTag = "timeline_merge_all_button",
                     onClick = { viewModel.combineAllScenesIntoOne() }
                 )
@@ -932,4 +913,3 @@ private fun ConnectedReelSequenceBar(
         }
     }
 }
-

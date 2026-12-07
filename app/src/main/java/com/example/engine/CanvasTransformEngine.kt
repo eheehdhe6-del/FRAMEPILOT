@@ -34,7 +34,7 @@ object CanvasTransformEngine {
         docHeight: Int,
         viewportWidth: Float,
         viewportHeight: Float,
-        paddingPx: Float = 12f
+        paddingPx: Float = 0f
     ): CanvasViewportState {
         if (viewportWidth <= 0f || viewportHeight <= 0f || docWidth <= 0 || docHeight <= 0) {
             return CanvasViewportState()
@@ -42,6 +42,22 @@ object CanvasTransformEngine {
         val availW = (viewportWidth - paddingPx * 2f).coerceAtLeast(32f)
         val availH = (viewportHeight - paddingPx * 2f).coerceAtLeast(32f)
         val scale = min(availW / docWidth.toFloat(), availH / docHeight.toFloat())
+            .coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val panX = (viewportWidth - docWidth * scale) / 2f
+        val panY = (viewportHeight - docHeight * scale) / 2f
+        return CanvasViewportState(scale = scale, panX = panX, panY = panY)
+    }
+
+    fun fillToViewport(
+        docWidth: Int,
+        docHeight: Int,
+        viewportWidth: Float,
+        viewportHeight: Float
+    ): CanvasViewportState {
+        if (viewportWidth <= 0f || viewportHeight <= 0f || docWidth <= 0 || docHeight <= 0) {
+            return CanvasViewportState()
+        }
+        val scale = max(viewportWidth / docWidth.toFloat(), viewportHeight / docHeight.toFloat())
             .coerceIn(MIN_ZOOM, MAX_ZOOM)
         val panX = (viewportWidth - docWidth * scale) / 2f
         val panY = (viewportHeight - docHeight * scale) / 2f

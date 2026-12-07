@@ -789,5 +789,91 @@ class CanvasMotionAndExportTests {
         val svg = pkg.files.getValue("assets/scene_1_sc-run.svg")
         assertTrue(svg.contains("RUN!"))
     }
+
+    @Test
+    fun `static graphic project exports dedicated OpenCode static direction without animation or timeline files`() {
+        val poster = SampleProjects.createBlankProject(
+            name = "Conference Poster",
+            width = com.example.domain.model.AspectRatioPreset.POSTER_A4.width,
+            height = com.example.domain.model.AspectRatioPreset.POSTER_A4.height,
+            aspectLabel = com.example.domain.model.AspectRatioPreset.POSTER_A4.shortCode,
+            fps = 1,
+            projectType = com.example.domain.model.ProjectType.STATIC_GRAPHIC,
+            creativeBrief = "Bold headline at top, edited speaker photo centered, date pill at bottom",
+            initialImageUri = "file:///tmp/speaker_photo.jpg"
+        )
+
+        assertTrue(poster.isStaticGraphic)
+        assertEquals(1240, poster.canvasWidth)
+        assertEquals(1754, poster.canvasHeight)
+        assertTrue(poster.scenes.single().layers.all { it.effectiveIsStatic })
+
+        // Add a callout rectangle and stroke markup onto top layer
+        val markupLayer = poster.scenes.single().layers.last()
+        val updatedPoster = poster.copy(
+            scenes = listOf(
+                poster.scenes.single().copy(
+                    layers = poster.scenes.single().layers.map { l ->
+                        if (l.id != markupLayer.id) l else l.copy(
+                            sceneShapes = listOf(
+                                SceneShape(
+                                    id = "cta-box",
+                                    layerId = l.id,
+                                    shapeType = ShapeType.RECTANGLE,
+                                    x = 320f,
+                                    y = 1480f,
+                                    width = 600f,
+                                    height = 120f,
+                                    strokeColorHex = "#FF6B5B"
+                                )
+                            ),
+                            sceneTexts = listOf(
+                                SceneText(
+                                    id = "headline-1",
+                                    layerId = l.id,
+                                    text = "DESIGN SUMMIT",
+                                    x = 200f,
+                                    y = 180f
+                                )
+                            )
+                        )
+                    }
+                )
+            )
+        )
+
+        val pkg = PackageExporter.generatePackage(updatedPoster)
+        assertTrue("design-brief.md must exist for static graphic projects", pkg.files.containsKey("design-brief.md"))
+        assertFalse("animation-plan.md must be omitted", pkg.files.containsKey("animation-plan.md"))
+        assertFalse("creative-direction.md must be omitted", pkg.files.containsKey("creative-direction.md"))
+        assertFalse("frames/frames-sequence.md must be omitted", pkg.files.containsKey("frames/frames-sequence.md"))
+        assertFalse("motion/motion-specs.md must be omitted", pkg.files.containsKey("motion/motion-specs.md"))
+
+        val prompt = pkg.files.getValue("OPENCODE-PROMPT.md")
+        assertTrue(prompt.contains("SINGLE-FRAME STATIC GRAPHIC"))
+        assertTrue(prompt.contains("NOT A VIDEO"))
+        assertTrue(prompt.contains("1240×1754px"))
+        assertTrue(prompt.contains("speaker_photo.jpg"))
+        assertTrue(prompt.contains("DESIGN SUMMIT"))
+        assertFalse(prompt.contains("Frame-by-Frame Cels"))
+        assertFalse(prompt.contains("### Motion Tracks"))
+
+        val brief = pkg.files.getValue("design-brief.md")
+        assertTrue(brief.contains("STATIC GRAPHIC"))
+        assertTrue(brief.contains("1240 × 1754 px"))
+        assertTrue(brief.contains("speaker_photo.jpg"))
+
+        val manifest = pkg.files.getValue("package-manifest.json")
+        assertTrue(manifest.contains("\"deliverableType\": \"static_graphic\""))
+        assertTrue(manifest.contains("\"projectType\": \"STATIC_GRAPHIC\""))
+        assertFalse("Static graphic manifest should omit fps", manifest.contains("\"fps\""))
+
+        val zipBytes = PackageExporter.exportToZipBytes(updatedPoster)
+        val reimported = PackageImporter.importBytes(zipBytes, assignNewId = false).project
+        assertEquals(com.example.domain.model.ProjectType.STATIC_GRAPHIC, reimported.projectType)
+        assertEquals(1240, reimported.canvasWidth)
+        assertEquals(1754, reimported.canvasHeight)
+        assertEquals(updatedPoster.creativeBrief, reimported.creativeBrief)
+    }
 }
 

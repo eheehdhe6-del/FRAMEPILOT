@@ -51,10 +51,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.FramePilotTheme
-import com.example.ui.theme.InkCharcoal
-import com.example.ui.theme.InkSlate
-import com.example.ui.theme.PaperBorder
 import com.example.ui.theme.PaperSheet
+import com.example.ui.theme.StudioTheme
 import java.util.UUID
 import kotlin.math.hypot
 
@@ -205,11 +203,12 @@ fun TouchDrawingUndoRedoBar(
     confirmBeforeClear: Boolean = true
 ) {
     var showClearConfirm by remember { mutableStateOf(false) }
+    val colors = StudioTheme.colors
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = PaperSheet,
-        border = BorderStroke(1.dp, PaperBorder),
+        color = colors.surfaceGlass,
+        border = BorderStroke(1.dp, colors.border),
         shadowElevation = 2.dp,
         modifier = modifier
     ) {
@@ -228,13 +227,13 @@ fun TouchDrawingUndoRedoBar(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Undo,
                     contentDescription = "Undo stroke",
-                    tint = if (state.canUndo) InkCharcoal else InkSlate.copy(alpha = 0.3f)
+                    tint = if (state.canUndo) colors.ink else colors.inkSlate.copy(alpha = 0.3f)
                 )
             }
             Text(
                 text = "${state.strokes.size}",
                 style = MaterialTheme.typography.labelSmall,
-                color = InkSlate,
+                color = colors.inkSlate,
                 modifier = Modifier.testTag("touch_canvas_stroke_count")
             )
             IconButton(
@@ -247,7 +246,7 @@ fun TouchDrawingUndoRedoBar(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Redo,
                     contentDescription = "Redo stroke",
-                    tint = if (state.canRedo) InkCharcoal else InkSlate.copy(alpha = 0.3f)
+                    tint = if (state.canRedo) colors.ink else colors.inkSlate.copy(alpha = 0.3f)
                 )
             }
             IconButton(
@@ -262,7 +261,7 @@ fun TouchDrawingUndoRedoBar(
                 Icon(
                     imageVector = Icons.Rounded.DeleteSweep,
                     contentDescription = "Clear all drawings",
-                    tint = if (state.strokes.isNotEmpty()) MaterialTheme.colorScheme.error else InkSlate.copy(alpha = 0.3f)
+                    tint = if (state.strokes.isNotEmpty()) colors.error else colors.inkSlate.copy(alpha = 0.3f)
                 )
             }
         }
@@ -271,6 +270,9 @@ fun TouchDrawingUndoRedoBar(
     if (showClearConfirm) {
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
+            containerColor = colors.surfaceElevated,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkSlate,
             title = { Text("Clear all drawings?") },
             text = { Text("This clears all strokes from the canvas. You can still undo this action.") },
             confirmButton = {
@@ -281,7 +283,7 @@ fun TouchDrawingUndoRedoBar(
                     },
                     modifier = Modifier.testTag("touch_canvas_confirm_clear_button")
                 ) {
-                    Text("Clear All", color = MaterialTheme.colorScheme.error)
+                    Text("Clear All", color = colors.error)
                 }
             },
             dismissButton = {
@@ -289,7 +291,7 @@ fun TouchDrawingUndoRedoBar(
                     onClick = { showClearConfirm = false },
                     modifier = Modifier.testTag("touch_canvas_cancel_clear_button")
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", color = colors.inkSlate)
                 }
             }
         )
@@ -304,7 +306,7 @@ fun TouchDrawingUndoRedoBar(
 fun TouchDrawingCanvas(
     modifier: Modifier = Modifier,
     state: TouchDrawingState = rememberTouchDrawingState(),
-    brushColor: Color = InkCharcoal,
+    brushColor: Color = StudioTheme.colors.ink,
     brushWidth: Float = 8f,
     brushAlpha: Float = 1f,
     backgroundColor: Color = PaperSheet,

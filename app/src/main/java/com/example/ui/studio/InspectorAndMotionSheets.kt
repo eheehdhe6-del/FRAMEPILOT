@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MergeType
 import androidx.compose.material.icons.rounded.AccessibilityNew
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Brush
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MergeType
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,11 +67,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.domain.model.AspectRatioPreset
 import com.example.domain.model.EasingType
 import com.example.domain.model.MotionActionType
 import com.example.domain.model.MotionKeyframe
@@ -82,20 +88,8 @@ import com.example.domain.model.ShapeMorphConfig
 import com.example.domain.model.ShapeType
 import com.example.domain.model.defaultStickmanJoints
 import com.example.ui.components.parseHexColor
-import com.example.ui.theme.InkCharcoal
-import com.example.ui.theme.InkSlate
-import com.example.ui.theme.PaperBorder
-import com.example.ui.theme.PaperCream
-import com.example.ui.theme.PaperLinen
-import com.example.ui.theme.PaperSheet
-import com.example.ui.theme.StudioButterSoft
-import com.example.ui.theme.StudioCoral
-import com.example.ui.theme.StudioCoralSoft
-import com.example.ui.theme.StudioLavender
-import com.example.ui.theme.StudioLavenderSoft
-import com.example.ui.theme.StudioMint
-import com.example.ui.theme.StudioMintSoft
 import com.example.ui.theme.StudioSwatches
+import com.example.ui.theme.StudioTheme
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -107,6 +101,7 @@ fun AiInspectorSheet(
     onDismiss: () -> Unit
 ) {
     val layer = state.selectedLayer ?: return
+    val colors = StudioTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sem = layer.semantic
 
@@ -122,7 +117,8 @@ fun AiInspectorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCream
+        containerColor = colors.surface,
+        contentColor = colors.ink
     ) {
         Column(
             modifier = Modifier
@@ -134,13 +130,13 @@ fun AiInspectorSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = StudioLavender)
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = colors.lavender)
                 Column {
-                    Text("Describe '${layer.name}' for AI", style = MaterialTheme.typography.headlineSmall)
+                    Text("Describe '${layer.name}' for AI", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
                     Text(
                         "Plain-language descriptions let text-only OpenCode models understand rough sketches without vision.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkSlate
+                        color = colors.inkSlate
                     )
                 }
             }
@@ -148,23 +144,25 @@ fun AiInspectorSheet(
             if (whatIsIt.isBlank() && represents.isBlank()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = StudioButterSoft,
+                    color = colors.butterSoft,
+                    border = BorderStroke(1.dp, colors.butter.copy(alpha = 0.35f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         "Currently marked as 'unlabelled' in AI exports until you add a description below.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkCharcoal,
+                        color = colors.ink,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
             }
 
+            val isStatic = state.isStaticProject
             OutlinedTextField(
                 value = whatIsIt,
                 onValueChange = { whatIsIt = it },
                 label = { Text("What is this?") },
-                placeholder = { Text("e.g., A stickman hero, a butterfly, a basketball") },
+                placeholder = { Text(if (isStatic) "e.g., Hero headline box, edited photo callout, CTA button" else "e.g., A stickman hero, a butterfly, a basketball") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -174,34 +172,36 @@ fun AiInspectorSheet(
                 value = represents,
                 onValueChange = { represents = it },
                 label = { Text("What does it represent?") },
-                placeholder = { Text("e.g., Main character enjoying a morning walk") },
+                placeholder = { Text(if (isStatic) "e.g., Primary focal point of the poster layout" else "e.g., Main character enjoying a morning walk") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
             OutlinedTextField(
                 value = whatDoing,
                 onValueChange = { whatDoing = it },
-                label = { Text("What is it doing?") },
-                placeholder = { Text("e.g., Standing and waving up at the sky") },
+                label = { Text(if (isStatic) "Role in design / layout?" else "What is it doing?") },
+                placeholder = { Text(if (isStatic) "e.g., Anchor banner text at the top center" else "e.g., Standing and waving up at the sky") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            OutlinedTextField(
-                value = howMove,
-                onValueChange = { howMove = it },
-                label = { Text("How should it move?") },
-                placeholder = { Text("e.g., Bounce gently and wave right arm") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = whatNext,
-                onValueChange = { whatNext = it },
-                label = { Text("What should happen next?") },
-                placeholder = { Text("e.g., Watches the butterfly circle overhead") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (!isStatic) {
+                OutlinedTextField(
+                    value = howMove,
+                    onValueChange = { howMove = it },
+                    label = { Text("How should it move?") },
+                    placeholder = { Text("e.g., Bounce gently and wave right arm") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = whatNext,
+                    onValueChange = { whatNext = it },
+                    label = { Text("What should happen next?") },
+                    placeholder = { Text("e.g., Watches the butterfly circle overhead") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -249,7 +249,10 @@ fun AiInspectorSheet(
                     .fillMaxWidth()
                     .testTag("save_ai_description_button"),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StudioLavender)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.lavender,
+                    contentColor = Color.White
+                )
             ) {
                 Text("Save Description")
             }
@@ -266,6 +269,7 @@ fun MotionActionSheet(
 ) {
     val scene = state.activeScene ?: return
     val project = state.project ?: return
+    val colors = StudioTheme.colors
     val existing = state.selectedMotionTrack
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -311,7 +315,8 @@ fun MotionActionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCream
+        containerColor = colors.surface,
+        contentColor = colors.ink
     ) {
         Column(
             modifier = Modifier
@@ -328,17 +333,17 @@ fun MotionActionSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text(if (existing == null) "Add Movement" else "Edit Movement", style = MaterialTheme.typography.headlineSmall)
-                    Text("Choose what moves and how it behaves.", style = MaterialTheme.typography.bodySmall, color = InkSlate)
+                    Text(if (existing == null) "Add Movement" else "Edit Movement", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
+                    Text("Choose what moves and how it behaves.", style = MaterialTheme.typography.bodySmall, color = colors.inkSlate)
                 }
                 if (existing != null) {
                     TextButton(onClick = {
                         viewModel.deleteMotionTrack(existing.id)
                         onDismiss()
                     }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.error, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Remove", color = MaterialTheme.colorScheme.error)
+                        Text("Remove", color = colors.error)
                     }
                 }
             }
@@ -387,14 +392,14 @@ fun MotionActionSheet(
                 MotionActionType.ORBIT -> {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = StudioLavenderSoft.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, PaperBorder)
+                        color = colors.lavenderSoft.copy(alpha = 0.65f),
+                        border = BorderStroke(1.dp, colors.lavender.copy(alpha = 0.35f))
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text("Orbit Around Target", style = MaterialTheme.typography.titleSmall)
+                            Text("Orbit Around Target", style = MaterialTheme.typography.titleSmall, color = colors.ink)
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -416,7 +421,7 @@ fun MotionActionSheet(
                                     )
                                 }
                             }
-                            Text("Orbit Distance: ${orbitRadius.toInt()} px", style = MaterialTheme.typography.labelMedium)
+                            Text("Orbit Distance: ${orbitRadius.toInt()} px", style = MaterialTheme.typography.labelMedium, color = colors.ink)
                             Slider(value = orbitRadius, onValueChange = { orbitRadius = it }, valueRange = 60f..500f)
                         }
                     }
@@ -444,33 +449,35 @@ fun MotionActionSheet(
                             viewModel.startRecordingPathForTrack(trackId)
                         },
                         shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, colors.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.Draw, contentDescription = null, tint = StudioLavender)
+                        Icon(Icons.Rounded.Draw, contentDescription = null, tint = colors.lavender)
                         Spacer(Modifier.width(6.dp))
                         Text(
                             if (existing?.pathPoints?.isNotEmpty() == true)
                                 "Redraw Path on Canvas (${existing.pathPoints.size} pts)"
                             else
-                                "Draw Movement Path on Canvas"
+                                "Draw Movement Path on Canvas",
+                            color = colors.ink
                         )
                     }
                 }
                 MotionActionType.MORPH -> {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = StudioMintSoft.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, PaperBorder)
+                        color = colors.mintSoft.copy(alpha = 0.7f),
+                        border = BorderStroke(1.dp, colors.mint.copy(alpha = 0.35f))
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Shape Transformation", style = MaterialTheme.typography.titleSmall)
-                            Text("From shape:", style = MaterialTheme.typography.labelMedium)
+                            Text("Shape Transformation", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+                            Text("From shape:", style = MaterialTheme.typography.labelMedium, color = colors.ink)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(ShapeType.ELLIPSE, ShapeType.RECTANGLE, ShapeType.LINE, ShapeType.POLYGON).forEach { sh ->
                                     FilterChip(selected = morphFrom == sh, onClick = { morphFrom = sh }, label = { Text(sh.label) })
                                 }
                             }
-                            Text("To shape:", style = MaterialTheme.typography.labelMedium)
+                            Text("To shape:", style = MaterialTheme.typography.labelMedium, color = colors.ink)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(ShapeType.RECTANGLE, ShapeType.ELLIPSE, ShapeType.POLYGON, ShapeType.LINE).forEach { sh ->
                                     FilterChip(selected = morphTo == sh, onClick = { morphTo = sh }, label = { Text(sh.label) })
@@ -479,7 +486,7 @@ fun MotionActionSheet(
                             Text(
                                 "Uses 32-point perimeter polyline resampling for smooth visual preview & AI export.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = InkSlate
+                                color = colors.inkSlate
                             )
                         }
                     }
@@ -488,7 +495,7 @@ fun MotionActionSheet(
             }
 
             // Simple Duration & Timing
-            Text("Duration: ${String.format("%.1fs", durationMs / 1000f)} (starts at ${String.format("%.1fs", startMs / 1000f)})", style = MaterialTheme.typography.labelMedium)
+            Text("Duration: ${String.format("%.1fs", durationMs / 1000f)} (starts at ${String.format("%.1fs", startMs / 1000f)})", style = MaterialTheme.typography.labelMedium, color = colors.ink)
             Slider(
                 value = durationMs,
                 onValueChange = { durationMs = it },
@@ -507,7 +514,8 @@ fun MotionActionSheet(
             // Expandable Advanced Motion Controls (hidden by default for beginners!)
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = PaperLinen,
+                color = colors.well,
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { showAdvanced = !showAdvanced }
@@ -517,8 +525,8 @@ fun MotionActionSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Advanced (Easing, Start Time, Repeat, Keyframes)", style = MaterialTheme.typography.titleSmall)
-                    Icon(if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null)
+                    Text("Advanced (Easing, Start Time, Repeat, Keyframes)", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+                    Icon(if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, tint = colors.inkSlate)
                 }
             }
 
@@ -620,7 +628,10 @@ fun MotionActionSheet(
                     .fillMaxWidth()
                     .testTag("save_motion_track_button"),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StudioCoral)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.coral,
+                    contentColor = Color.White
+                )
             ) {
                 Text("Save Animation", fontWeight = FontWeight.Bold)
             }
@@ -638,6 +649,7 @@ fun PoseEditorPanel(
 ) {
     val project = state.project ?: return
     val layer = state.selectedLayer ?: return
+    val colors = StudioTheme.colors
     val pose = state.activePoseFor(layer)
     val defaultJoints = remember(project.canvasWidth, project.canvasHeight) {
         defaultStickmanJoints(project.canvasWidth / 2f, project.canvasHeight / 2f)
@@ -666,10 +678,10 @@ fun PoseEditorPanel(
         layer.sceneStrokes.count { it.rigAttachment == null }
 
     Surface(
-        color = PaperSheet,
-        border = BorderStroke(1.dp, PaperBorder),
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.border),
         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        shadowElevation = 8.dp,
+        shadowElevation = 10.dp,
         modifier = modifier
             .fillMaxWidth()
             .testTag("pose_editor_panel")
@@ -694,13 +706,14 @@ fun PoseEditorPanel(
                         "2D Pose${frameSubtitle}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         "${layer.name} · Drag canvas or handles",
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkSlate,
+                        color = colors.inkSlate,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -709,20 +722,24 @@ fun PoseEditorPanel(
                 OutlinedButton(
                     onClick = { viewModel.resetLayerPoseToDefault(layer.id) },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier
                         .height(36.dp)
                         .testTag("pose_reset_default_button"),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = colors.inkSlate, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Reset", style = MaterialTheme.typography.labelMedium)
+                    Text("Reset", style = MaterialTheme.typography.labelMedium, color = colors.ink)
                 }
 
                 Button(
                     onClick = onDismiss,
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = StudioCoral),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.coral,
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier
                         .height(36.dp)
                         .testTag("pose_editor_done_button"),
@@ -735,8 +752,8 @@ fun PoseEditorPanel(
             if (unboundArtCount > 0) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = StudioLavenderSoft,
-                    border = BorderStroke(1.dp, StudioLavender.copy(alpha = 0.45f)),
+                    color = colors.lavenderSoft,
+                    border = BorderStroke(1.dp, colors.lavender.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { viewModel.autoBindLayerToRig(layer.id) }
@@ -750,7 +767,7 @@ fun PoseEditorPanel(
                         Text(
                             "$unboundArtCount shape/stroke(s) on '${layer.name}' not rigged yet",
                             style = MaterialTheme.typography.labelMedium,
-                            color = InkCharcoal,
+                            color = colors.ink,
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -758,7 +775,7 @@ fun PoseEditorPanel(
                             "Auto-Attach Art",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = StudioLavender
+                            color = colors.lavender
                         )
                     }
                 }
@@ -767,8 +784,8 @@ fun PoseEditorPanel(
             // Spacious Segmented Mode Switch: Whole Body vs Single Joint
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = PaperLinen,
-                border = BorderStroke(1.dp, PaperBorder),
+                color = colors.well,
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -779,8 +796,8 @@ fun PoseEditorPanel(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (state.poseEditWholeBody) StudioLavenderSoft else PaperSheet.copy(alpha = 0f),
-                        border = if (state.poseEditWholeBody) BorderStroke(1.dp, StudioLavender.copy(alpha = 0.45f)) else null,
+                        color = if (state.poseEditWholeBody) colors.lavenderSoft else Color.Transparent,
+                        border = if (state.poseEditWholeBody) BorderStroke(1.dp, colors.lavender.copy(alpha = 0.45f)) else null,
                         modifier = Modifier
                             .weight(1f)
                             .clickable { viewModel.setPoseEditWholeBody(true) }
@@ -794,7 +811,7 @@ fun PoseEditorPanel(
                             Icon(
                                 Icons.Rounded.OpenWith,
                                 contentDescription = null,
-                                tint = if (state.poseEditWholeBody) StudioLavender else InkSlate,
+                                tint = if (state.poseEditWholeBody) colors.lavender else colors.inkSlate,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
@@ -802,7 +819,7 @@ fun PoseEditorPanel(
                                 "Whole Body",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (state.poseEditWholeBody) FontWeight.Bold else FontWeight.Medium,
-                                color = if (state.poseEditWholeBody) StudioLavender else InkSlate,
+                                color = if (state.poseEditWholeBody) colors.lavender else colors.inkSlate,
                                 maxLines = 1
                             )
                         }
@@ -810,8 +827,8 @@ fun PoseEditorPanel(
 
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (!state.poseEditWholeBody) StudioCoralSoft else PaperSheet.copy(alpha = 0f),
-                        border = if (!state.poseEditWholeBody) BorderStroke(1.dp, StudioCoral.copy(alpha = 0.45f)) else null,
+                        color = if (!state.poseEditWholeBody) colors.coralSoft else Color.Transparent,
+                        border = if (!state.poseEditWholeBody) BorderStroke(1.dp, colors.coral.copy(alpha = 0.45f)) else null,
                         modifier = Modifier
                             .weight(1f)
                             .clickable { viewModel.setPoseEditWholeBody(false) }
@@ -825,7 +842,7 @@ fun PoseEditorPanel(
                             Icon(
                                 Icons.Rounded.AccessibilityNew,
                                 contentDescription = null,
-                                tint = if (!state.poseEditWholeBody) StudioCoral else InkSlate,
+                                tint = if (!state.poseEditWholeBody) colors.coral else colors.inkSlate,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(Modifier.width(6.dp))
@@ -833,7 +850,7 @@ fun PoseEditorPanel(
                                 "Single Joint",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (!state.poseEditWholeBody) FontWeight.Bold else FontWeight.Medium,
-                                color = if (!state.poseEditWholeBody) StudioCoral else InkSlate,
+                                color = if (!state.poseEditWholeBody) colors.coral else colors.inkSlate,
                                 maxLines = 1
                             )
                         }
@@ -844,8 +861,8 @@ fun PoseEditorPanel(
             if (state.poseEditWholeBody) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = PaperLinen.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, PaperBorder),
+                    color = colors.surfaceElevated,
+                    border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -864,6 +881,7 @@ fun PoseEditorPanel(
                                     "Character X: ${wholeCenterX.toInt()} px",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = colors.ink,
                                     maxLines = 1,
                                     modifier = Modifier.testTag("pose_whole_x_label")
                                 )
@@ -890,6 +908,7 @@ fun PoseEditorPanel(
                                     "Character Y: ${wholeCenterY.toInt()} px",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = colors.ink,
                                     maxLines = 1,
                                     modifier = Modifier.testTag("pose_whole_y_label")
                                 )
@@ -924,12 +943,13 @@ fun PoseEditorPanel(
                                     "Skeleton Size: ${(wholeScale * 100f).roundToInt()}%",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = colors.ink,
                                     modifier = Modifier.testTag("pose_whole_scale_label")
                                 )
                                 Surface(
                                     shape = CircleShape,
-                                    color = PaperSheet,
-                                    border = BorderStroke(1.dp, PaperBorder),
+                                    color = colors.well,
+                                    border = BorderStroke(1.dp, colors.border),
                                     modifier = Modifier
                                         .clickable {
                                             viewModel.finishPoseTransformSession()
@@ -941,7 +961,7 @@ fun PoseEditorPanel(
                                     Text(
                                         "100%",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = StudioCoral,
+                                        color = colors.coral,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -978,12 +998,13 @@ fun PoseEditorPanel(
                                     "Skeleton Angle: ${wholeAngleDeg.roundToInt()}°",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
+                                    color = colors.ink,
                                     modifier = Modifier.testTag("pose_whole_angle_label")
                                 )
                                 Surface(
                                     shape = CircleShape,
-                                    color = PaperSheet,
-                                    border = BorderStroke(1.dp, PaperBorder),
+                                    color = colors.well,
+                                    border = BorderStroke(1.dp, colors.border),
                                     modifier = Modifier
                                         .clickable {
                                             viewModel.finishPoseTransformSession()
@@ -995,7 +1016,7 @@ fun PoseEditorPanel(
                                     Text(
                                         "0°",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = StudioLavender,
+                                        color = colors.lavender,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -1025,8 +1046,8 @@ fun PoseEditorPanel(
             } else {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = PaperLinen.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, PaperBorder),
+                    color = colors.surfaceElevated,
+                    border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1043,10 +1064,10 @@ fun PoseEditorPanel(
                                 val isJointSelected = selectedJoint == name
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isJointSelected) StudioCoralSoft else PaperSheet,
+                                    color = if (isJointSelected) colors.coralSoft else colors.well,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isJointSelected) StudioCoral else PaperBorder
+                                        if (isJointSelected) colors.coral else colors.border
                                     ),
                                     modifier = Modifier
                                         .clickable { viewModel.selectPoseJoint(name) }
@@ -1056,7 +1077,7 @@ fun PoseEditorPanel(
                                         name,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isJointSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isJointSelected) StudioCoral else InkCharcoal,
+                                        color = if (isJointSelected) colors.coral else colors.ink,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                     )
                                 }
@@ -1068,6 +1089,7 @@ fun PoseEditorPanel(
                                 "$selectedJoint X: ${pt.x.toInt()} px",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
+                                color = colors.ink,
                                 maxLines = 1,
                                 modifier = Modifier.testTag("pose_joint_x_label")
                             )
@@ -1096,6 +1118,7 @@ fun PoseEditorPanel(
                                 "$selectedJoint Y: ${pt.y.toInt()} px",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
+                                color = colors.ink,
                                 maxLines = 1,
                                 modifier = Modifier.testTag("pose_joint_y_label")
                             )
@@ -1134,6 +1157,7 @@ fun ScenePlannerSheet(
 ) {
     val project = state.project ?: return
     val scene = state.activeScene ?: return
+    val colors = StudioTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val orderedScenes = project.scenes.sortedBy { it.orderIndex }
 
@@ -1147,7 +1171,8 @@ fun ScenePlannerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCream
+        containerColor = colors.surface,
+        contentColor = colors.ink
     ) {
         Column(
             modifier = Modifier
@@ -1164,32 +1189,33 @@ fun ScenePlannerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Reel Scenes & Audio Plan", style = MaterialTheme.typography.headlineSmall)
+                    Text("Reel Scenes & Audio Plan", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
                     Text(
                         "Total Reel Duration: ${String.format("%.1fs", project.totalDurationMs / 1000f)} across ${project.scenes.size} scene(s)",
                         style = MaterialTheme.typography.bodySmall,
-                        color = StudioLavender
+                        color = colors.lavender
                     )
                 }
                 OutlinedButton(
                     onClick = { viewModel.addNewScene("Scene ${orderedScenes.size + 1}", 3000L) },
+                    border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.testTag("planner_add_scene_button")
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.coral, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Scene")
+                    Text("Scene", color = colors.ink)
                 }
             }
 
             // Customizable Scene Sequence Organizer (Swap / Duplicate / Insert Cut / Delete)
-            Text("Scene Sequence (Hard Cuts)", style = MaterialTheme.typography.titleSmall)
+            Text("Scene Sequence (Hard Cuts)", style = MaterialTheme.typography.titleSmall, color = colors.ink)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 orderedScenes.forEachIndexed { idx, sc ->
                     val isSelected = sc.id == scene.id
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) StudioCoralSoft else PaperSheet,
-                        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) StudioCoral else PaperBorder),
+                        color = if (isSelected) colors.coralSoft else colors.surfaceElevated,
+                        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) colors.coral else colors.border),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -1209,14 +1235,14 @@ fun ScenePlannerSheet(
                                     "${idx + 1}. ${sc.name}",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = InkCharcoal,
+                                    color = colors.ink,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     "${String.format("%.1fs", sc.effectiveDurationMs(project.fps) / 1000f)} · ${sc.frames.size} frame(s) · Hard Cut",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = InkSlate
+                                    color = colors.inkSlate
                                 )
                             }
 
@@ -1230,7 +1256,7 @@ fun ScenePlannerSheet(
                                 Icon(
                                     Icons.Rounded.ArrowUpward,
                                     contentDescription = "Move scene earlier",
-                                    tint = if (idx > 0) InkCharcoal else InkSlate.copy(alpha = 0.3f),
+                                    tint = if (idx > 0) colors.ink else colors.inkSlate.copy(alpha = 0.3f),
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -1244,7 +1270,7 @@ fun ScenePlannerSheet(
                                 Icon(
                                     Icons.Rounded.ArrowDownward,
                                     contentDescription = "Move scene later",
-                                    tint = if (idx < orderedScenes.lastIndex) InkCharcoal else InkSlate.copy(alpha = 0.3f),
+                                    tint = if (idx < orderedScenes.lastIndex) colors.ink else colors.inkSlate.copy(alpha = 0.3f),
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -1254,7 +1280,7 @@ fun ScenePlannerSheet(
                                     .size(34.dp)
                                     .testTag("scene_duplicate_${sc.id}")
                             ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate scene", tint = StudioLavender, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate scene", tint = colors.lavender, modifier = Modifier.size(16.dp))
                             }
                             IconButton(
                                 onClick = { viewModel.insertBlankSceneAfter(sc.id) },
@@ -1262,7 +1288,7 @@ fun ScenePlannerSheet(
                                     .size(34.dp)
                                     .testTag("scene_insert_after_${sc.id}")
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = "Insert manual cut after", tint = StudioMint, modifier = Modifier.size(17.dp))
+                                Icon(Icons.Rounded.Add, contentDescription = "Insert manual cut after", tint = colors.mint, modifier = Modifier.size(17.dp))
                             }
                             if (orderedScenes.size > 1) {
                                 IconButton(
@@ -1271,7 +1297,7 @@ fun ScenePlannerSheet(
                                         .size(34.dp)
                                         .testTag("scene_delete_${sc.id}")
                                 ) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete scene", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete scene", tint = colors.error, modifier = Modifier.size(17.dp))
                                 }
                             }
                         }
@@ -1282,15 +1308,15 @@ fun ScenePlannerSheet(
             // Scene Transition Cuts & Combine Tools
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = StudioMintSoft.copy(alpha = 0.5f),
-                border = BorderStroke(1.dp, StudioMint.copy(alpha = 0.35f)),
+                color = colors.mintSoft.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, colors.mint.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Scene Fades & Combine", style = MaterialTheme.typography.titleSmall)
+                    Text("Scene Fades & Combine", style = MaterialTheme.typography.titleSmall, color = colors.ink)
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1298,39 +1324,43 @@ fun ScenePlannerSheet(
                     ) {
                         OutlinedButton(
                             onClick = { viewModel.addSceneFadeEffect(fadeIn = true, fadeOut = false) },
+                            border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier.testTag("planner_add_fade_in_button")
                         ) {
-                            Text("+ Fade In (0.5s)")
+                            Text("+ Fade In (0.5s)", color = colors.ink)
                         }
                         OutlinedButton(
                             onClick = { viewModel.addSceneFadeEffect(fadeIn = false, fadeOut = true) },
+                            border = BorderStroke(1.dp, colors.border),
                             modifier = Modifier.testTag("planner_add_fade_out_button")
                         ) {
-                            Text("+ Fade Out (0.5s)")
+                            Text("+ Fade Out (0.5s)", color = colors.ink)
                         }
                         if (orderedScenes.indexOfFirst { it.id == scene.id } in 0 until orderedScenes.lastIndex) {
                             OutlinedButton(
                                 onClick = { viewModel.mergeSceneWithNext(scene.id) },
+                                border = BorderStroke(1.dp, colors.border),
                                 modifier = Modifier.testTag("planner_merge_next_button")
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.MergeType, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Rounded.MergeType, contentDescription = null, tint = colors.ink, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Merge Next")
+                                Text("Merge Next", color = colors.ink)
                             }
                         }
                         if (orderedScenes.size > 1) {
                             OutlinedButton(
                                 onClick = { viewModel.combineAllScenesIntoOne() },
+                                border = BorderStroke(1.dp, colors.border),
                                 modifier = Modifier.testTag("planner_combine_all_scenes_button")
                             ) {
-                                Text("Combine All (${orderedScenes.size})")
+                                Text("Combine All (${orderedScenes.size})", color = colors.ink)
                             }
                         }
                     }
                 }
             }
 
-            Text("Scene Duration: ${String.format("%.1fs", durationSec)}", style = MaterialTheme.typography.labelMedium)
+            Text("Scene Duration: ${String.format("%.1fs", durationSec)}", style = MaterialTheme.typography.labelMedium, color = colors.ink)
             Slider(value = durationSec, onValueChange = { durationSec = it }, valueRange = 1f..20f)
 
             OutlinedTextField(
@@ -1385,7 +1415,10 @@ fun ScenePlannerSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StudioCoral)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.coral,
+                    contentColor = Color.White
+                )
             ) {
                 Text("Save Scene Plan")
             }
@@ -1400,13 +1433,15 @@ fun ColorAndBrushSheet(
     viewModel: StudioViewModel,
     onDismiss: () -> Unit
 ) {
+    val colors = StudioTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var hexInput by remember(state.brushColorHex) { mutableStateOf(state.brushColorHex) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = PaperCream
+        containerColor = colors.surface,
+        contentColor = colors.ink
     ) {
         Column(
             modifier = Modifier
@@ -1416,7 +1451,7 @@ fun ColorAndBrushSheet(
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Brush & Color Palette", style = MaterialTheme.typography.headlineSmall)
+            Text("Brush & Color Palette", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
 
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -1427,7 +1462,7 @@ fun ColorAndBrushSheet(
                     Surface(
                         shape = CircleShape,
                         color = parseHexColor(hex),
-                        border = BorderStroke(if (isSelected) 3.dp else 1.5.dp, if (isSelected) StudioCoral else PaperBorder),
+                        border = BorderStroke(if (isSelected) 3.dp else 1.5.dp, if (isSelected) colors.coral else colors.border),
                         modifier = Modifier
                             .size(40.dp)
                             .clickable {
@@ -1451,14 +1486,14 @@ fun ColorAndBrushSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Text("Stroke Size: ${state.brushSize.toInt()} px", style = MaterialTheme.typography.labelMedium)
+            Text("Stroke Size: ${state.brushSize.toInt()} px", style = MaterialTheme.typography.labelMedium, color = colors.ink)
             Slider(
                 value = state.brushSize,
                 onValueChange = { viewModel.setBrushSize(it) },
                 valueRange = 2f..60f
             )
 
-            Text("Brush Opacity: ${(state.brushOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+            Text("Brush Opacity: ${(state.brushOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = colors.ink)
             Slider(
                 value = state.brushOpacity,
                 onValueChange = { viewModel.setBrushOpacity(it) },
@@ -1469,10 +1504,218 @@ fun ColorAndBrushSheet(
                 onClick = onDismiss,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = StudioCoral)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.coral,
+                    contentColor = Color.White
+                )
             ) {
                 Text("Done")
             }
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun StaticDesignBriefSheet(
+    state: StudioUiState,
+    viewModel: StudioViewModel,
+    onDismiss: () -> Unit
+) {
+    val project = state.project ?: return
+    val scene = state.activeScene ?: return
+    val colors = StudioTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val presets = remember {
+        listOf(
+            AspectRatioPreset.PORTRAIT_4_5,
+            AspectRatioPreset.SQUARE_1_1,
+            AspectRatioPreset.POSTER_A4,
+            AspectRatioPreset.YOUTUBE_16_9,
+            AspectRatioPreset.REEL_9_16,
+            AspectRatioPreset.EMAIL_GRAPHIC,
+            AspectRatioPreset.CUSTOM
+        )
+    }
+
+    var selectedPreset by remember(project.id, project.canvasWidth, project.canvasHeight) {
+        mutableStateOf(
+            presets.firstOrNull {
+                it != AspectRatioPreset.CUSTOM &&
+                    it.width == project.canvasWidth &&
+                    it.height == project.canvasHeight
+            } ?: AspectRatioPreset.CUSTOM
+        )
+    }
+    var widthText by remember(project.id, project.canvasWidth) { mutableStateOf(project.canvasWidth.toString()) }
+    var heightText by remember(project.id, project.canvasHeight) { mutableStateOf(project.canvasHeight.toString()) }
+    var brief by remember(project.id, project.creativeBrief) { mutableStateOf(project.creativeBrief) }
+    var notes by remember(scene.id, scene.notes) { mutableStateOf(scene.notes) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        contentColor = colors.ink
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = colors.lavenderSoft,
+                    border = BorderStroke(1.dp, colors.lavender.copy(alpha = 0.4f)),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Brush, contentDescription = null, tint = colors.lavender, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Canvas Size & Design Brief", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
+                    Text(
+                        "Single-frame static graphic layout & OpenCode direction (no timeline).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSlate
+                    )
+                }
+            }
+
+            Text("Preset Dimensions", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                presets.forEach { preset ->
+                    FilterChip(
+                        selected = selectedPreset == preset,
+                        onClick = {
+                            selectedPreset = preset
+                            if (preset != AspectRatioPreset.CUSTOM) {
+                                widthText = preset.width.toString()
+                                heightText = preset.height.toString()
+                            }
+                        },
+                        label = {
+                            Text(
+                                if (preset == AspectRatioPreset.CUSTOM) "Custom" else "${preset.shortCode} · ${preset.width}×${preset.height}"
+                            )
+                        },
+                        modifier = Modifier.testTag("brief_preset_${preset.name.lowercase()}")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = widthText,
+                    onValueChange = { raw ->
+                        widthText = raw.filter { it.isDigit() }.take(4)
+                        selectedPreset = AspectRatioPreset.CUSTOM
+                    },
+                    label = { Text("Width (px)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("brief_custom_width_input")
+                )
+                IconButton(
+                    onClick = {
+                        val oldW = widthText
+                        widthText = heightText
+                        heightText = oldW
+                        selectedPreset = AspectRatioPreset.CUSTOM
+                    },
+                    modifier = Modifier.testTag("brief_swap_dimensions_button")
+                ) {
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = "Swap width and height", tint = colors.lavender)
+                }
+                OutlinedTextField(
+                    value = heightText,
+                    onValueChange = { raw ->
+                        heightText = raw.filter { it.isDigit() }.take(4)
+                        selectedPreset = AspectRatioPreset.CUSTOM
+                    },
+                    label = { Text("Height (px)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("brief_custom_height_input")
+                )
+            }
+
+            OutlinedTextField(
+                value = brief,
+                onValueChange = { brief = it },
+                label = { Text("Design Goal / Deliverable Brief (for OpenCode)") },
+                placeholder = { Text("e.g., Summer sale poster with bold headline top, product photo center, CTA pill bottom") },
+                minLines = 3,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("brief_goal_input")
+            )
+
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("Layout, Typography & Export Notes") },
+                placeholder = { Text("e.g., Clean editorial typography, warm off-white background, sharp contrast") },
+                minLines = 2,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("brief_notes_input")
+            )
+
+            Button(
+                onClick = {
+                    val w = (widthText.toIntOrNull() ?: project.canvasWidth).coerceIn(240, 4096)
+                    val h = (heightText.toIntOrNull() ?: project.canvasHeight).coerceIn(240, 4096)
+                    val aspectLabel = if (selectedPreset != AspectRatioPreset.CUSTOM &&
+                        selectedPreset.width == w &&
+                        selectedPreset.height == h
+                    ) {
+                        selectedPreset.shortCode
+                    } else {
+                        "${w}×${h}"
+                    }
+                    viewModel.updateStaticCanvasSpecs(
+                        width = w,
+                        height = h,
+                        aspectLabel = aspectLabel,
+                        brief = brief,
+                        notes = notes
+                    )
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("save_static_brief_button"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.lavender,
+                    contentColor = Color.White
+                )
+            ) {
+                Text("Save Canvas & Brief", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+

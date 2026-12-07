@@ -41,11 +41,11 @@ class StudioRobolectricUiTests {
             }
 
             private fun clearProjectsDir() {
-                kotlinx.coroutines.runBlocking {
-                    com.example.data.ProjectStore.awaitIdle()
-                }
                 val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-                java.io.File(ctx.filesDir, "projects").deleteRecursively()
+                kotlinx.coroutines.runBlocking {
+                    com.example.data.ProjectStore.clearAllProjects(ctx)
+                }
+                com.example.data.ThemePreferenceStore.setDarkMode(ctx, true)
             }
         })
         .around(composeTestRule)
@@ -605,6 +605,131 @@ class StudioRobolectricUiTests {
         composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-hero").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-hero").performScrollTo().assertTextContains("Static · Holds Scene")
+    }
+
+    @Test
+    fun `dark mode defaults on toggles to light mode and canvas fill screen plus top bar fullscreen work cleanly`() {
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 8_000) {
+            composeTestRule.onAllNodesWithTag("library_projects_grid").fetchSemanticsNodes().isNotEmpty() &&
+                composeTestRule.onAllNodesWithTag("theme_toggle_button").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // 1. Dark Mode is ON by default on launch; toggle to Light Mode and back to Dark Mode
+        org.junit.Assert.assertTrue(com.example.data.ThemePreferenceStore.isDarkMode.value)
+        composeTestRule.onNodeWithTag("theme_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertFalse(com.example.data.ThemePreferenceStore.isDarkMode.value)
+        composeTestRule.onNodeWithTag("theme_toggle_button").performClick()
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertTrue(com.example.data.ThemePreferenceStore.isDarkMode.value)
+
+        // 2. Open project and verify Canvas Fill-Screen toggle & Top-Bar Fullscreen toggle
+        composeTestRule.onNodeWithTag("library_projects_grid")
+            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
+        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            Thread.sleep(50)
+            composeTestRule.onAllNodesWithTag("studio_drawing_canvas").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        // Toggle Fill screen on HUD -> zoom percentage updates to fill mode and toggles back cleanly
+        composeTestRule.onNodeWithContentDescription("Fill screen with canvas").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("canvas_fill_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Fit entire canvas").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("canvas_fill_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Fill screen with canvas").assertIsDisplayed()
+
+        // Enter Full Screen via prominent top-bar Fullscreen button and exit cleanly
+        composeTestRule.onNodeWithTag("studio_top_fullscreen_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("canvas_fullscreen_exit").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("studio_top_fullscreen_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun `static graphic mode supports custom swapped dimensions hides timeline and exports static direction`() {
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 8_000) {
+            composeTestRule.onAllNodesWithTag("new_project_button").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // 1. Create a new Static Graphic project with custom pixel dimensions & W<->H swap
+        composeTestRule.onNodeWithTag("new_project_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("project_type_static_graphic").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("new_project_name_input").performTextReplacement("Email & Poster Sketch")
+        composeTestRule.onNodeWithTag("custom_width_input").performScrollTo().performTextReplacement("1400")
+        composeTestRule.onNodeWithTag("custom_height_input").performScrollTo().performTextReplacement("900")
+        composeTestRule.onNodeWithTag("swap_dimensions_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Width and Height should now be swapped to 900 and 1400
+        composeTestRule.onNodeWithTag("custom_width_input").assertTextContains("900")
+        composeTestRule.onNodeWithTag("custom_height_input").assertTextContains("1400")
+
+        composeTestRule.onNodeWithTag("static_brief_input")
+            .performScrollTo()
+            .performTextReplacement("Conference Poster Layout")
+        composeTestRule.onNodeWithTag("start_creating_button").performScrollTo().performClick()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            Thread.sleep(50)
+            composeTestRule.onAllNodesWithTag("studio_drawing_canvas").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        // 2. Verify static Studio UI (dimensions subtitle, brief chip, image import button; no timeline/onion/poses)
+        composeTestRule.onNodeWithTag("studio_static_subtitle", useUnmergedTree = true).assertTextContains("900×1400px", substring = true)
+        composeTestRule.onNodeWithTag("static_dimensions_chip").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_import_image_button").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("timeline_collapse_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("canvas_onion_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("mode_tab_draw_frames").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("studio_pose_editor_pill").assertDoesNotExist()
+
+        // 3. Edit size via StaticDesignBriefSheet (switch to A4 preset 1240x1754)
+        composeTestRule.onNodeWithTag("static_dimensions_chip").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("brief_preset_poster_a4").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("save_static_brief_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("studio_static_subtitle", useUnmergedTree = true).assertTextContains("1240×1754px", substring = true)
+
+        // 4. Sketch a stroke over the canvas and verify Static OpenCode Export
+        composeTestRule.onNodeWithTag("studio_drawing_canvas").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width * 0.35f, height * 0.4f))
+            moveTo(androidx.compose.ui.geometry.Offset(width * 0.65f, height * 0.55f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("studio_export_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            Thread.sleep(50)
+            composeTestRule.onAllNodesWithTag("export_file_content_text").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("export_file_content_text")
+            .assertTextContains("SINGLE-FRAME STATIC GRAPHIC", substring = true)
+            .assertTextContains("1240×1754px", substring = true)
+            .assertTextContains("Conference Poster Layout", substring = true)
+        composeTestRule.onNodeWithTag("export_tab_design-brief.md").assertExists()
+        composeTestRule.onNodeWithTag("export_tab_animation-plan.md").assertDoesNotExist()
     }
 }
 

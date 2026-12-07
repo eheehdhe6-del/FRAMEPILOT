@@ -62,6 +62,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -71,18 +72,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.PackageExporter
-import com.example.ui.theme.InkCharcoal
-import com.example.ui.theme.InkSlate
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.PaperBorder
-import com.example.ui.theme.PaperCream
-import com.example.ui.theme.PaperSheet
-import com.example.ui.theme.StudioButterSoft
-import com.example.ui.theme.StudioCoral
-import com.example.ui.theme.StudioLavender
-import com.example.ui.theme.StudioLavenderSoft
-import com.example.ui.theme.StudioMint
-import com.example.ui.theme.StudioMintSoft
+import com.example.ui.theme.StudioTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,6 +88,7 @@ fun ExportPreviewScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val colors = StudioTheme.colors
 
     val uiState by exportViewModel.uiState.collectAsStateWithLifecycle()
     var selectedFile by remember { mutableStateOf("OPENCODE-PROMPT.md") }
@@ -126,7 +118,7 @@ fun ExportPreviewScreen(
     }
 
     Scaffold(
-        containerColor = PaperCream,
+        containerColor = colors.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
@@ -146,10 +138,10 @@ fun ExportPreviewScreen(
                     Text(
                         "Unable to prepare export: $err",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error,
+                        color = colors.error,
                         modifier = Modifier.testTag("export_error_text")
                     )
-                    OutlinedButton(onClick = onBack) { Text("Back") }
+                    OutlinedButton(onClick = onBack) { Text("Back", color = colors.ink) }
                 }
             }
             return@Scaffold
@@ -161,7 +153,7 @@ fun ExportPreviewScreen(
                     .padding(innerPadding),
                 contentAlignment = Alignment.Center
             ) {
-                CircularProgressIndicator(color = StudioCoral)
+                CircularProgressIndicator(color = colors.coral)
             }
             return@Scaffold
         }
@@ -173,31 +165,44 @@ fun ExportPreviewScreen(
                 .navigationBarsPadding()
         ) {
             // Top bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(PaperSheet)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                color = colors.surface,
+                border = BorderStroke(0.5.dp, colors.border)
             ) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("export_back_button")) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("OpenCode Package Export", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "${pkg.files.size} structured files · Text-only AI ready",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkSlate
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("export_back_button")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = colors.ink)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("OpenCode Package Export", style = MaterialTheme.typography.titleMedium, color = colors.ink)
+                        Text(
+                            if (proj.isStaticGraphic) {
+                                "${pkg.files.size} files · Static Graphic (${proj.canvasWidth}×${proj.canvasHeight}px)"
+                            } else {
+                                "${pkg.files.size} structured files · Text-only AI ready"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSlate
+                        )
+                    }
                 }
             }
+
+            Spacer(Modifier.height(6.dp))
 
             // Readiness Banner
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (warningCount == 0) StudioMintSoft else StudioButterSoft,
-                border = BorderStroke(1.dp, PaperBorder),
+                color = if (warningCount == 0) colors.mintSoft else colors.butterSoft,
+                border = BorderStroke(
+                    1.dp,
+                    if (warningCount == 0) colors.mint.copy(alpha = 0.4f) else colors.butter.copy(alpha = 0.4f)
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 4.dp)
@@ -210,7 +215,7 @@ fun ExportPreviewScreen(
                     Icon(
                         if (warningCount == 0) Icons.Rounded.CheckCircleOutline else Icons.Rounded.WarningAmber,
                         contentDescription = null,
-                        tint = if (warningCount == 0) StudioMint else InkCharcoal,
+                        tint = if (warningCount == 0) colors.mint else colors.butter,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
@@ -219,7 +224,7 @@ fun ExportPreviewScreen(
                         else
                             "$warningCount unlabelled notice(s) documented honestly in missing-info-warnings.md.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkCharcoal
+                        color = colors.ink
                     )
                 }
             }
@@ -228,10 +233,10 @@ fun ExportPreviewScreen(
             val options = uiState.exportOptions
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = if (options.sketchAsDirectionOnly) StudioLavenderSoft else PaperSheet,
+                color = if (options.sketchAsDirectionOnly) colors.lavenderSoft else colors.surfaceElevated,
                 border = BorderStroke(
                     1.dp,
-                    if (options.sketchAsDirectionOnly) StudioLavender.copy(alpha = 0.45f) else PaperBorder
+                    if (options.sketchAsDirectionOnly) colors.lavender.copy(alpha = 0.45f) else colors.border
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -248,7 +253,7 @@ fun ExportPreviewScreen(
                         Icon(
                             Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = if (options.sketchAsDirectionOnly) StudioLavender else InkSlate,
+                            tint = if (options.sketchAsDirectionOnly) colors.lavender else colors.inkSlate,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -257,16 +262,20 @@ fun ExportPreviewScreen(
                                 "Sketch = Direction Only",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = InkCharcoal
+                                color = colors.ink
                             )
                             Text(
                                 if (options.sketchAsDirectionOnly) {
-                                    "Tells OpenCode not to copy rough/stickman art — follow your skill.md or target style instead."
+                                    if (proj.isStaticGraphic) {
+                                        "Tells OpenCode to render a polished static graphic from your layout sketch & skill.md (not a video)."
+                                    } else {
+                                        "Tells OpenCode not to copy rough/stickman art — follow your skill.md or target style instead."
+                                    }
                                 } else {
                                     "Literal mode: OpenCode reproduces your drawn sketch style closely."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = InkSlate
+                                color = colors.inkSlate
                             )
                             if (options.sketchAsDirectionOnly) {
                                 Text(
@@ -277,7 +286,7 @@ fun ExportPreviewScreen(
                                         else -> "+ Specify skill.md / target style (optional)"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = StudioLavender,
+                                    color = colors.lavender,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
@@ -292,8 +301,8 @@ fun ExportPreviewScreen(
                             checked = options.sketchAsDirectionOnly,
                             onCheckedChange = { exportViewModel.setSketchAsDirectionOnly(it) },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = PaperSheet,
-                                checkedTrackColor = StudioLavender
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = colors.lavender
                             ),
                             modifier = Modifier.testTag("export_direction_only_switch")
                         )
@@ -312,11 +321,20 @@ fun ExportPreviewScreen(
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                listOf(
-                                    "Follow my skill.md",
-                                    "Polished 2D Vector",
-                                    "Clean Anime / Cel"
-                                ).forEach { preset ->
+                                val presets = if (proj.isStaticGraphic) {
+                                    listOf(
+                                        "Follow my skill.md",
+                                        "Modern Editorial Poster",
+                                        "Responsive Email Layout"
+                                    )
+                                } else {
+                                    listOf(
+                                        "Follow my skill.md",
+                                        "Polished 2D Vector",
+                                        "Clean Anime / Cel"
+                                    )
+                                }
+                                presets.forEach { preset ->
                                     SuggestionChip(
                                         onClick = { exportViewModel.setExternalStyleGuideNote(preset) },
                                         label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
@@ -358,7 +376,10 @@ fun ExportPreviewScreen(
                         .weight(1f)
                         .testTag("copy_export_file_button"),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = StudioLavender)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.lavender,
+                        contentColor = Color.White
+                    )
                 ) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
@@ -370,11 +391,12 @@ fun ExportPreviewScreen(
                     modifier = Modifier
                         .weight(1f)
                         .testTag("save_zip_button"),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.border)
                 ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = StudioCoral)
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.coral)
                     Spacer(Modifier.width(5.dp))
-                    Text("Save ZIP")
+                    Text("Save ZIP", color = colors.ink)
                 }
 
                 OutlinedButton(
@@ -396,9 +418,10 @@ fun ExportPreviewScreen(
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier.testTag("share_zip_button")
                 ) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Share ZIP", modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Share, contentDescription = "Share ZIP", tint = colors.ink, modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -425,8 +448,8 @@ fun ExportPreviewScreen(
             // Monospace Document Preview
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = PaperSheet,
-                border = BorderStroke(1.dp, PaperBorder),
+                color = colors.surfaceElevated,
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -441,14 +464,14 @@ fun ExportPreviewScreen(
                     Text(
                         selectedFile,
                         style = MaterialTheme.typography.labelMedium,
-                        color = StudioCoral
+                        color = colors.coral
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
                         pkg.files[selectedFile].orEmpty(),
                         fontFamily = JetBrainsMonoFontFamily,
                         style = MaterialTheme.typography.bodySmall,
-                        color = InkCharcoal,
+                        color = colors.ink,
                         modifier = Modifier.testTag("export_file_content_text")
                     )
                 }

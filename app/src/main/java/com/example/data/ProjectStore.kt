@@ -1,10 +1,16 @@
 package com.example.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import android.net.Uri
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.FramePilotProject
+import com.example.domain.model.ProjectType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -14,15 +20,19 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 private val Context.studioDataStore by preferencesDataStore(name = "framepilot_prefs")
 
 data class ProjectSummary(
     val id: String,
     val name: String,
+    val projectType: ProjectType = ProjectType.ANIMATION,
     val aspectRatioLabel: String,
     val canvasWidth: Int,
     val canvasHeight: Int,
@@ -36,11 +46,16 @@ data class ProjectSummary(
 
 class ProjectStore(private val context: Context) {
     private val projectsDir: File
-        get() = File(context.filesDir, "projects").apply { mkdirs() }
+        get() = File(context.filesDir, "projects").apply {
+            mkdirs()
+            knownProjectRoots.add(absolutePath)
+        }
 
     companion object {
         private val ioMutex = Mutex()
         private val pendingIoOps = AtomicInteger(0)
+        private val storeEpoch = java.util.concurrent.atomic.AtomicLong(0L)
+        private val knownProjectRoots = java.util.Collections.synchronizedSet(mutableSetOf<String>())
         private const val SAMPLE_MARKER_FILE = ".sample_v4_migrated"
 
         suspend fun awaitIdle() {
@@ -48,6 +63,25 @@ class ProjectStore(private val context: Context) {
                 delay(5)
             }
             ioMutex.withLock { }
+        }
+
+        fun currentEpoch(): Long = storeEpoch.get()
+
+        suspend fun clearAllProjects(context: Context) {
+            storeEpoch.incrementAndGet()
+            awaitIdle()
+            withContext(Dispatchers.IO) {
+                ioMutex.withLock {
+                    storeEpoch.incrementAndGet()
+                    val roots = buildSet {
+                        add(File(context.filesDir, "projects").absolutePath)
+                        synchronized(knownProjectRoots) { addAll(knownProjectRoots) }
+                    }
+                    roots.forEach { path ->
+                        File(path).deleteRecursively()
+                    }
+                }
+            }
         }
     }
 
@@ -108,6 +142,7 @@ class ProjectStore(private val context: Context) {
                 ProjectSummary(
                     id = project.id,
                     name = project.name,
+                    projectType = project.projectType,
                     aspectRatioLabel = project.aspectRatioLabel,
                     canvasWidth = project.canvasWidth,
                     canvasHeight = project.canvasHeight,
@@ -128,22 +163,120 @@ class ProjectStore(private val context: Context) {
         runCatching { ProjectSerializer.fromJson(file.readText(Charsets.UTF_8)) }.getOrNull()
     }
 
-    suspend fun saveProject(project: FramePilotProject): FramePilotProject = runIoLocked {
-        val stamped = project.copy(updatedAtIso = java.time.Instant.now().toString())
-        writeAtomic(stamped)
-        stamped
+    suspend fun saveProject(project: FramePilotProject): FramePilotProject {
+        val callEpoch = storeEpoch.get()
+        return runIoLocked {
+            if (callEpoch != storeEpoch.get()) {
+                return@runIoLocked project
+            }
+            val stamped = project.copy(updatedAtIso = java.time.Instant.now().toString())
+            writeAtomic(stamped)
+            stamped
+        }
+    }
+
+    /**
+     * Copies and safely normalizes a user-picked image into the project's local assets directory
+     * so canvas rendering and project reopening work reliably even after temporary Picker URI grants expire.
+     */
+    suspend fun importBackgroundImage(projectId: String, sourceUri: Uri): String? = runIoLocked {
+        runCatching {
+            val assetsDir = File(File(projectsDir, projectId), "assets").apply { mkdirs() }
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, boundsOpts)
+            }
+            val srcW = boundsOpts.outWidth
+            val srcH = boundsOpts.outHeight
+            if (srcW <= 0 || srcH <= 0) {
+                return@runCatching sourceUri.toString()
+            }
+
+            val maxDim = 2048
+            var sampleSize = 1
+            while (max(srcW / sampleSize, srcH / sampleSize) > maxDim) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                BitmapFactory.decodeStream(input, null, decodeOpts)
+            } ?: return@runCatching sourceUri.toString()
+
+            val rotationDeg = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                runCatching {
+                    val exif = ExifInterface(input)
+                    when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                        else -> 0f
+                    }
+                }.getOrDefault(0f)
+            } ?: 0f
+
+            val rotated = if (rotationDeg != 0f) {
+                val matrix = Matrix().apply { postRotate(rotationDeg) }
+                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
+            val longest = max(rotated.width, rotated.height)
+            val finalBitmap = if (longest > maxDim) {
+                val scale = maxDim.toFloat() / longest.toFloat()
+                Bitmap.createScaledBitmap(
+                    rotated,
+                    (rotated.width * scale).roundToInt().coerceAtLeast(1),
+                    (rotated.height * scale).roundToInt().coerceAtLeast(1),
+                    true
+                ).also {
+                    if (it !== rotated) rotated.recycle()
+                }
+            } else {
+                rotated
+            }
+
+            val isPng = finalBitmap.hasAlpha()
+            val ext = if (isPng) "png" else "jpg"
+            val destFile = File(assetsDir, "backdrop_${UUID.randomUUID().toString().take(8)}.$ext")
+            FileOutputStream(destFile).use { fos ->
+                finalBitmap.compress(
+                    if (isPng) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG,
+                    if (isPng) 100 else 92,
+                    fos
+                )
+            }
+            finalBitmap.recycle()
+            destFile.toURI().toString()
+        }.getOrNull()
     }
 
     suspend fun duplicateProject(projectId: String): FramePilotProject? = runIoLocked {
-        val file = File(File(projectsDir, projectId), "project.json")
+        val origDir = File(projectsDir, projectId)
+        val file = File(origDir, "project.json")
         if (!file.exists()) return@runIoLocked null
         val original = ProjectSerializer.fromJson(file.readText(Charsets.UTF_8))
         val now = java.time.Instant.now().toString()
+        val newId = UUID.randomUUID().toString()
+        val origAssets = File(origDir, "assets")
+        if (origAssets.exists() && origAssets.isDirectory) {
+            val newAssets = File(File(projectsDir, newId), "assets")
+            origAssets.copyRecursively(newAssets, overwrite = true)
+        }
+        val remappedScenes = original.scenes.map { sc ->
+            val uri = sc.background.imageUri
+            if (!uri.isNullOrBlank() && uri.contains(projectId)) {
+                sc.copy(background = sc.background.copy(imageUri = uri.replace(projectId, newId)))
+            } else sc
+        }
         val copy = original.copy(
-            id = UUID.randomUUID().toString(),
+            id = newId,
             name = "${original.name} (Copy)",
             createdAtIso = now,
-            updatedAtIso = now
+            updatedAtIso = now,
+            scenes = remappedScenes
         )
         writeAtomic(copy)
         copy

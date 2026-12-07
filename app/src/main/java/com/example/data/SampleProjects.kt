@@ -20,6 +20,7 @@ import com.example.domain.model.MotionTrack
 import com.example.domain.model.OrbitConfig
 import com.example.domain.model.OrbitDirection
 import com.example.domain.model.ParticleConfig
+import com.example.domain.model.ProjectType
 import com.example.domain.model.Scene
 import com.example.domain.model.SceneShape
 import com.example.domain.model.SceneText
@@ -44,9 +45,13 @@ object SampleProjects {
         width: Int,
         height: Int,
         aspectLabel: String,
-        fps: Int
+        fps: Int,
+        projectType: ProjectType = ProjectType.ANIMATION,
+        creativeBrief: String = "",
+        initialImageUri: String? = null
     ): FramePilotProject {
-        val now = "2026-11-25T12:00:00Z"
+        val now = java.time.Instant.now().toString()
+        val isStatic = projectType == ProjectType.STATIC_GRAPHIC
         val bgLayer = Layer(
             id = UUID.randomUUID().toString(),
             name = "Background",
@@ -54,45 +59,49 @@ object SampleProjects {
             isStatic = true,
             orderIndex = 0,
             semantic = SemanticInfo(
-                whatIsIt = "",
+                whatIsIt = if (initialImageUri != null) "Imported base image / backdrop" else "",
                 whereLocated = "Full canvas backdrop"
             )
         )
         val drawLayer = Layer(
             id = UUID.randomUUID().toString(),
-            name = "Main Sketch",
-            category = LayerCategory.CHARACTER,
-            isStatic = false,
+            name = if (isStatic) "Sketch & Markup" else "Main Sketch",
+            category = if (isStatic) LayerCategory.PROPS else LayerCategory.CHARACTER,
+            isStatic = isStatic,
             orderIndex = 1
         )
         val frame1 = AnimationFrame(
             id = UUID.randomUUID().toString(),
             orderIndex = 0,
             exposureFrames = 1,
-            note = "Opening frame"
+            note = if (isStatic) "Static layout canvas" else "Opening frame"
         )
         val scene1 = Scene(
             id = UUID.randomUUID().toString(),
             orderIndex = 0,
-            name = "Scene 1",
-            durationMs = 4000L,
+            name = if (isStatic) "Canvas" else "Scene 1",
+            durationMs = if (isStatic) 1000L else 4000L,
             background = BackgroundSpec(
-                type = BackgroundType.SOLID,
-                primaryColorHex = "#FFFDF9"
+                type = if (!initialImageUri.isNullOrBlank()) BackgroundType.IMAGE else BackgroundType.SOLID,
+                primaryColorHex = "#FFFDF9",
+                imageUri = initialImageUri
             ),
             layers = listOf(bgLayer, drawLayer),
             frames = listOf(frame1)
         )
         return FramePilotProject(
             id = UUID.randomUUID().toString(),
-            name = name.ifBlank { "Untitled Studio" },
+            name = name.ifBlank { if (isStatic) "Untitled Graphic" else "Untitled Studio" },
             createdAtIso = now,
             updatedAtIso = now,
+            projectType = projectType,
             canvasWidth = width,
             canvasHeight = height,
             aspectRatioLabel = aspectLabel,
-            fps = fps,
-            scenes = listOf(scene1)
+            fps = if (isStatic) 1 else fps,
+            scenes = listOf(scene1),
+            creativeBrief = creativeBrief.trim(),
+            tutorialCompleted = isStatic
         )
     }
 

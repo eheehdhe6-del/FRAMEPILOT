@@ -94,6 +94,7 @@ fun TimelinePanel(
 
     val showTracksTab = state.activeMode == StudioMode.MOTION_STUDIO
     var showFrameNoteDialog by remember { mutableStateOf(false) }
+    var showHoldDialog by remember { mutableStateOf(false) }
 
     Surface(
         color = colors.surface,
@@ -302,9 +303,11 @@ fun TimelinePanel(
                         ConnectedReelSequenceBar(state = state, viewModel = viewModel)
                     }
                     if (!showTracksTab) {
-                        val frameRanges = remember(orderedFrames) { TimelineEngine.calculateFrameRanges(orderedFrames) }
-                        val currentRange = frameRanges.getOrNull(selectedIdx)
+                        val frameRanges = remember(scene, state.selectedLayerId) {
+                            TimelineEngine.calculateLayerFrameRanges(scene, state.selectedLayerId)
+                        }
                         val isStaticLayer = state.selectedLayer?.effectiveIsStatic == true
+                        val currentRange = if (isStaticLayer) frameRanges.firstOrNull() else frameRanges.getOrNull(selectedIdx)
 
                         Row(
                             modifier = Modifier
@@ -331,70 +334,68 @@ fun TimelinePanel(
                                 onClick = { viewModel.duplicateSelectedFrame() }
                             )
                             if (selectedFrame != null) {
-                                if (isStaticLayer) {
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = colors.skySoft,
-                                        border = BorderStroke(0.75.dp, colors.sky.copy(alpha = 0.45f)),
-                                        modifier = Modifier.clickable {
-                                            state.selectedLayer?.id?.let { viewModel.toggleLayerStatic(it) }
-                                        }
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                "Static: '${state.selectedLayer?.name}' (Holds Scene)",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.sky
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    val layerHold = selectedFrame.exposureForLayer(state.selectedLayerId)
-                                    val rangeText = if (currentRange != null && layerHold > 1) {
-                                        "f${currentRange.startTick}–${currentRange.endTick} (${layerHold}f)"
-                                    } else if (currentRange != null) {
-                                        "f${currentRange.startTick} (1f)"
-                                    } else {
-                                        "Hold ${layerHold}f"
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = colors.surfaceElevated,
-                                        border = BorderStroke(0.75.dp, colors.border)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                "−",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = colors.ink,
-                                                modifier = Modifier
-                                                    .clickable {
-                                                        viewModel.setSelectedLayerExposure((layerHold - 1).coerceAtLeast(1))
+                                val staticHold = state.selectedLayer?.holdFrames ?: 0
+                                val animatedHold = selectedFrame.exposureForLayer(state.selectedLayerId)
+                                val activeHold = if (isStaticLayer) staticHold else animatedHold
+                                val holdLabel = when {
+                                    isStaticLayer && staticHold <= 0 -> "Hold: Scene"
+                                    isStaticLayer -> "Hold ${staticHold}f"
+                                    currentRange != null && animatedHold > 1 -> "f${currentRange.startTick}–${currentRange.endTick} (${animatedHold}f)"
+                                    currentRange != null -> "f${currentRange.startTick} (1f)"
+                                    else -> "Hold ${animatedHold}f"
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isStaticLayer) colors.skySoft else colors.surfaceElevated,
+                                    border = BorderStroke(
+                                        0.75.dp,
+                                        if (isStaticLayer) colors.sky.copy(alpha = 0.45f) else colors.border
+                                    ),
+                                    modifier = Modifier.testTag("timeline_layer_hold_pill")
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "−",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (isStaticLayer) colors.sky else colors.ink,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    if (isStaticLayer) {
+                                                        val next = if (staticHold <= 1) 0 else staticHold - 1
+                                                        viewModel.setSelectedLayerExposure(next)
+                                                    } else {
+                                                        viewModel.setSelectedLayerExposure((animatedHold - 1).coerceAtLeast(1))
                                                     }
-                                                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                                            )
-                                            Text(
-                                                rangeText,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.ink
-                                            )
-                                            Text(
-                                                "+",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = colors.ink,
-                                                modifier = Modifier
-                                                    .clickable {
-                                                        viewModel.setSelectedLayerExposure(layerHold + 1)
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                                .testTag("timeline_hold_minus")
+                                        )
+                                        Text(
+                                            holdLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isStaticLayer) colors.sky else colors.ink,
+                                            modifier = Modifier
+                                                .clickable { showHoldDialog = true }
+                                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                                                .testTag("timeline_hold_value")
+                                        )
+                                        Text(
+                                            "+",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (isStaticLayer) colors.sky else colors.ink,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    val next = if (isStaticLayer && staticHold <= 0) {
+                                                        scene.totalExposureTicks().coerceAtLeast(1) + 1
+                                                    } else {
+                                                        activeHold + 1
                                                     }
-                                                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                                            )
-                                        }
+                                                    viewModel.setSelectedLayerExposure(next)
+                                                }
+                                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                                                .testTag("timeline_hold_plus")
+                                        )
                                     }
                                 }
 
@@ -480,6 +481,7 @@ fun TimelinePanel(
                                     project = project,
                                     scene = scene,
                                     frame = frame,
+                                    selectedLayerId = state.selectedLayerId,
                                     visibleNumber = visibleNumber,
                                     isSelected = isSelected,
                                     onClick = { viewModel.selectFrame(frame.id) }
@@ -510,6 +512,64 @@ fun TimelinePanel(
                 }
             }
         }
+    }
+
+    if (showHoldDialog && selectedFrame != null) {
+        val selLayer = state.selectedLayer
+        val isStaticLayer = selLayer?.effectiveIsStatic == true
+        val initialHold = if (isStaticLayer) {
+            selLayer.holdFrames.let { if (it <= 0) scene.totalExposureTicks().coerceAtLeast(1) else it }
+        } else {
+            selectedFrame.exposureForLayer(state.selectedLayerId)
+        }
+        var holdInput by remember(selLayer?.id, selectedFrame.id) { mutableStateOf(initialHold.toString()) }
+        AlertDialog(
+            onDismissRequest = { showHoldDialog = false },
+            title = { Text("${selLayer?.name ?: "Layer"} Hold Frames") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (isStaticLayer) {
+                            "Set how many frames '${selLayer.name}' holds independently (or 0 to match the whole scene)."
+                        } else {
+                            "Set how many frames cel ${selectedIdx + 1} holds for '${selLayer?.name ?: "Layer"}' before clearing to the next cel."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSlate
+                    )
+                    OutlinedTextField(
+                        value = holdInput,
+                        onValueChange = { txt -> holdInput = txt.filter { it.isDigit() }.take(3) },
+                        label = { Text("Frames (1–300)") },
+                        singleLine = true,
+                        modifier = Modifier.testTag("hold_frames_input")
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val parsed = holdInput.toIntOrNull()
+                        if (parsed != null) {
+                            viewModel.setSelectedLayerExposure(if (isStaticLayer) parsed.coerceIn(0, 300) else parsed.coerceIn(1, 300))
+                        }
+                        showHoldDialog = false
+                    },
+                    modifier = Modifier.testTag("hold_frames_apply_button")
+                ) { Text("Apply") }
+            },
+            dismissButton = {
+                Row {
+                    if (isStaticLayer) {
+                        TextButton(onClick = {
+                            viewModel.setSelectedLayerExposure(0)
+                            showHoldDialog = false
+                        }) { Text("Whole Scene") }
+                    }
+                    TextButton(onClick = { showHoldDialog = false }) { Text("Cancel") }
+                }
+            }
+        )
     }
 
     if (showFrameNoteDialog && selectedFrame != null) {
@@ -573,12 +633,16 @@ private fun FrameThumbnailCard(
     project: FramePilotProject,
     scene: Scene,
     frame: AnimationFrame,
+    selectedLayerId: String,
     visibleNumber: Int,
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
     val colors = StudioTheme.colors
     val textMeasurer = rememberTextMeasurer()
+    val layerExposure = remember(frame, selectedLayerId) {
+        if (selectedLayerId.isNotBlank()) frame.exposureForLayer(selectedLayerId) else frame.exposureFrames
+    }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = colors.surfaceElevated,
@@ -629,7 +693,7 @@ private fun FrameThumbnailCard(
                 )
             }
 
-            if (frame.exposureFrames > 1) {
+            if (layerExposure > 1) {
                 Surface(
                     shape = CircleShape,
                     color = colors.lavenderSoft,
@@ -638,7 +702,7 @@ private fun FrameThumbnailCard(
                         .padding(3.dp)
                 ) {
                     Text(
-                        "${frame.exposureFrames}f",
+                        "${layerExposure}f",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.lavender,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)

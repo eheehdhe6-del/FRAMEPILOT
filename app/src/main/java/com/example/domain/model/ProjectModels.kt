@@ -171,7 +171,27 @@ data class Scene(
 
     fun orderedFrames(): List<AnimationFrame> = frames.sortedBy { it.orderIndex }
 
-    fun totalExposureTicks(): Int = orderedFrames().sumOf { it.exposureFrames.coerceAtLeast(1) }
+    fun layerExposureTicks(layerId: String): Int {
+        val ordered = orderedFrames()
+        val layer = layers.find { it.id == layerId }
+        if (layer?.effectiveIsStatic == true) {
+            val explicitFrameSum = ordered.sumOf { it.layerExposures[layerId] ?: 0 }
+            val explicitLayerHold = layer.holdFrames.coerceAtLeast(0)
+            return maxOf(explicitLayerHold, explicitFrameSum)
+        }
+        return ordered.sumOf { it.exposureForLayer(layerId) }
+    }
+
+    fun totalExposureTicks(): Int {
+        val ordered = orderedFrames()
+        val legacyTotal = ordered.sumOf { it.exposureFrames.coerceAtLeast(1) }
+        val maxLayerTotal = layers.maxOfOrNull { layerExposureTicks(it.id) } ?: 0
+        val explicitKeys = ordered.flatMap { it.layerExposures.keys }.distinct()
+        val maxKeyTotal = explicitKeys.maxOfOrNull { lid ->
+            ordered.sumOf { it.exposureForLayer(lid) }
+        } ?: 0
+        return maxOf(legacyTotal, maxLayerTotal, maxKeyTotal)
+    }
 
     fun framesDurationMs(fps: Int): Long {
         val safeFps = fps.coerceAtLeast(1)
@@ -249,7 +269,8 @@ data class Layer(
     val sceneShapes: List<SceneShape> = emptyList(),
     val sceneTexts: List<SceneText> = emptyList(),
     val skeletonPose: SkeletonPose? = null,
-    val groups: List<ElementGroup> = emptyList()
+    val groups: List<ElementGroup> = emptyList(),
+    val holdFrames: Int = 0
 ) {
     val effectiveIsStatic: Boolean get() = isStatic || category == LayerCategory.BACKGROUND
 }
@@ -359,7 +380,8 @@ data class AnimationFrame(
     val layerPoses: Map<String, SkeletonPose> = emptyMap(),
     val layerExposures: Map<String, Int> = emptyMap()
 ) {
-    fun exposureForLayer(layerId: String): Int = layerExposures[layerId] ?: exposureFrames.coerceAtLeast(1)
+    fun exposureForLayer(layerId: String): Int =
+        (layerExposures[layerId] ?: exposureFrames).coerceAtLeast(1)
 }
 
 @JsonClass(generateAdapter = true)

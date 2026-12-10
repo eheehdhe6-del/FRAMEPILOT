@@ -291,6 +291,7 @@ object PackageExporter {
             }
             appendLine()
 
+            val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
             appendLine("### 2D Visual Canvas Render (What the Creator Sees)")
             if (options.sketchAsDirectionOnly) {
                 appendLine(
@@ -302,12 +303,12 @@ object PackageExporter {
                 )
             }
             appendLine("```text")
-            appendLine(SpatialMapGenerator.buildVisualAsciiCanvas(project.canvasWidth, project.canvasHeight, orderedLayers, firstFrame))
+            appendLine(SpatialMapGenerator.buildVisualAsciiCanvas(project.canvasWidth, project.canvasHeight, orderedLayers, firstFrame, tick1States))
             appendLine("```")
             appendLine()
 
             appendLine("### Layers & Exact Visual Geometry (Back-to-Front Z-Order)")
-            val firstFramePoses = if (project.isStaticGraphic) emptyMap() else RigEngine.buildActivePosesByLayer(scene, firstFrame)
+            val firstFramePoses = if (project.isStaticGraphic) emptyMap() else RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
             if (orderedLayers.isEmpty()) {
                 appendLine("_No layers in canvas._")
                 appendLine()
@@ -320,7 +321,8 @@ object PackageExporter {
                         zIdx = zIdx,
                         layer = layer,
                         maxPolylinePts = 12,
-                        activePosesByLayer = firstFramePoses
+                        activePosesByLayer = firstFramePoses,
+                        scene = scene
                     )
                 }
             }
@@ -329,36 +331,54 @@ object PackageExporter {
                 val hasCelArtwork = orderedFrames.any {
                     it.layerDrawings.isNotEmpty() || it.layerShapes.isNotEmpty() || it.layerPoses.isNotEmpty()
                 }
-                if (orderedFrames.size > 1 || hasCelArtwork) {
-                    appendLine("### Frame-by-Frame Cels (${orderedFrames.size} cel(s), ${scene.totalExposureTicks()} ticks @ ${project.fps} FPS)")
+                val hasDifferentialLayerHolds = orderedLayers.any { it.effectiveIsStatic && it.holdFrames > 0 } ||
+                    orderedFrames.any { it.layerExposures.isNotEmpty() }
+                if (orderedFrames.size > 1 || hasCelArtwork || hasDifferentialLayerHolds) {
+                    val primaryAnimLayer = orderedLayers.lastOrNull { !it.effectiveIsStatic }
+                    val primaryRanges = TimelineEngine.calculateFrameRanges(orderedFrames, primaryAnimLayer?.id)
+                    appendLine("### Frame-by-Frame Cels & Independent Layer Holds (${orderedFrames.size} cel(s), ${scene.totalExposureTicks()} total ticks @ ${project.fps} FPS)")
                     var tickCursor = 0
                     orderedFrames.forEachIndexed { fIdx, frame ->
+                        val primaryExposure = primaryRanges.getOrNull(fIdx)?.exposure ?: frame.exposureFrames.coerceAtLeast(1)
+                        val startTick = tickCursor + 1
                         val startMs = (tickCursor * 1000L) / project.fps.coerceAtLeast(1)
-                        tickCursor += frame.exposureFrames.coerceAtLeast(1)
+                        tickCursor += primaryExposure
                         val endMs = (tickCursor * 1000L) / project.fps.coerceAtLeast(1)
+                        val tickStates = TimelineEngine.evaluateSceneLayersAtTick(scene, startTick)
                         val celStrokes = frame.layerDrawings.values.sumOf { it.size }
                         val celShapes = frame.layerShapes.values.sumOf { it.size }
-                        appendLine("- **Frame ${fIdx + 1}** (`${frame.id}`, ${frame.exposureFrames} tick(s), ${startMs}ms..${endMs}ms): $celStrokes stroke(s), $celShapes shape(s), ${frame.layerPoses.size} pose(s)${if (frame.note.isNotBlank()) " — ${frame.note}" else ""}")
+                        val perLayerSummary = orderedLayers.filter { !it.effectiveIsStatic }.joinToString(", ") { l ->
+                            val r = TimelineEngine.calculateLayerFrameRanges(scene, l.id).getOrNull(fIdx)
+                            if (r != null) "${l.name}:${r.exposure}f" else "${l.name}:${frame.exposureForLayer(l.id)}f"
+                        }
+                        val holdTag = if (perLayerSummary.isNotBlank()) " [$perLayerSummary]" else ""
+                        appendLine("- **Frame ${fIdx + 1}** (`${frame.id}`, ${primaryExposure} tick(s), ${startMs}ms..${endMs}ms$holdTag): $celStrokes stroke(s), $celShapes shape(s), ${frame.layerPoses.size} pose(s)${if (frame.note.isNotBlank()) " — ${frame.note}" else ""}")
                         if (celStrokes > 0 || celShapes > 0 || frame.layerPoses.isNotEmpty()) {
                             if (fIdx > 0 || orderedFrames.size > 1) {
                                 appendLine("```text")
-                                appendLine(SpatialMapGenerator.buildVisualAsciiCanvas(project.canvasWidth, project.canvasHeight, orderedLayers, frame))
+                                appendLine(SpatialMapGenerator.buildVisualAsciiCanvas(project.canvasWidth, project.canvasHeight, orderedLayers, frame, tickStates))
                                 appendLine("```")
                             }
                             frame.layerShapes.forEach { (layerId, shapes) ->
-                                val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
+                                val layer = scene.layers.find { it.id == layerId }
+                                if (layer?.visible == false) return@forEach
+                                val layerName = layer?.name ?: layerId
                                 shapes.forEach { sh ->
                                     appendLine("  - [$layerName cel shape] " + SpatialMapGenerator.summarizeShape(sh, project.canvasWidth, project.canvasHeight))
                                 }
                             }
                             frame.layerPoses.forEach { (layerId, pose) ->
-                                val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
+                                val layer = scene.layers.find { it.id == layerId }
+                                if (layer?.visible == false) return@forEach
+                                val layerName = layer?.name ?: layerId
                                 val jointsSummary = pose.joints.entries.sortedBy { it.key }
                                     .joinToString(", ") { (k, pt) -> "$k=(${SpatialMapGenerator.fmt(pt.x)},${SpatialMapGenerator.fmt(pt.y)})" }
                                 appendLine("  - [$layerName cel pose '${pose.name}']: $jointsSummary")
                             }
                             frame.layerDrawings.forEach { (layerId, strokes) ->
-                                val layerName = scene.layers.find { it.id == layerId }?.name ?: layerId
+                                val layer = scene.layers.find { it.id == layerId }
+                                if (layer?.visible == false) return@forEach
+                                val layerName = layer?.name ?: layerId
                                 strokes.forEach { st ->
                                     appendLine("  - [$layerName cel stroke] " + SpatialMapGenerator.summarizeStroke(st, project.canvasWidth, project.canvasHeight, maxTracePoints = 12))
                                 }
@@ -514,11 +534,21 @@ object PackageExporter {
     private fun buildAnimationPlan(project: FramePilotProject): String = buildString {
         appendLine("# Unified Animation Plan — ${project.name}")
         appendLine()
-        appendLine("All drawing frames, character poses, object paths, shape morphs, text, effects, and camera movements share a single millisecond/FPS project timebase.")
+        appendLine("All drawing frames, per-layer independent holds, character poses, object paths, shape morphs, text, effects, and camera movements share a single millisecond/FPS project timebase.")
         appendLine()
         project.scenes.sortedBy { it.orderIndex }.forEachIndexed { idx, scene ->
             appendLine("## Scene ${idx + 1}: ${scene.name} (${scene.effectiveDurationMs(project.fps)}ms @ ${project.fps} FPS)")
-            appendLine("- **Drawing Track**: ${scene.frames.size} frame cel(s), ${scene.totalExposureTicks()} exposure tick(s)")
+            appendLine("- **Drawing Track**: ${scene.frames.size} frame cel(s), ${scene.totalExposureTicks()} scene ticks")
+            scene.orderedLayers().forEach { layer ->
+                if (layer.effectiveIsStatic) {
+                    val holdStr = if (layer.holdFrames > 0) "${layer.holdFrames}f explicit" else "holds whole scene (${scene.totalExposureTicks()}f)"
+                    appendLine("  - Layer **${layer.name}** (`${layer.id}`, Static, visible=${layer.visible}): $holdStr")
+                } else {
+                    val ranges = TimelineEngine.calculateLayerFrameRanges(scene, layer.id)
+                    val span = ranges.joinToString(", ") { "Cel ${it.visibleFrameNumber}=f${it.startTick}..${it.endTick}(${it.exposure}f)" }
+                    appendLine("  - Layer **${layer.name}** (`${layer.id}`, Animated, visible=${layer.visible}): ${scene.layerExposureTicks(layer.id)}f -> $span")
+                }
+            }
             appendLine("- **Motion Tracks**: ${scene.motionTracks.size} track(s)")
             scene.motionTracks.forEach { tr ->
                 appendLine("  - `${tr.id}` **${tr.name}** -> target=`${tr.targetId}` (${tr.targetType.name}), action=`${tr.actionType.name}`, window=`${tr.startTimeMs}..${tr.startTimeMs + tr.durationMs}ms`, repeat=${tr.repeatCount}, pingPong=${tr.pingPong}, easing=`${tr.easing.name}`")
@@ -555,7 +585,12 @@ object PackageExporter {
         project.scenes.sortedBy { it.orderIndex }.forEachIndexed { sIdx, scene ->
             appendLine("## Scene ${sIdx + 1}: ${scene.name}")
             scene.orderedLayers().forEachIndexed { z, layer ->
-                appendLine("- **Z=$z `${layer.name}`** (`${layer.id}`, ${layer.category.label}): visible=${layer.visible}, locked=${layer.locked}, opacity=${layer.opacity}, label=${layer.semantic.displayLabel("unlabelled")}")
+                val timingNote = if (project.isStaticGraphic) "" else if (layer.effectiveIsStatic) {
+                    ", timing=static(holdFrames=${layer.holdFrames})"
+                } else {
+                    ", timing=animated(totalTicks=${scene.layerExposureTicks(layer.id)})"
+                }
+                appendLine("- **Z=$z `${layer.name}`** (`${layer.id}`, ${layer.category.label}): visible=${layer.visible}, locked=${layer.locked}, opacity=${layer.opacity}$timingNote, label=${layer.semantic.displayLabel("unlabelled")}")
             }
             appendLine()
         }
@@ -658,10 +693,15 @@ object PackageExporter {
             appendLine("""  <rect width="$w" height="$h" fill="${scene.background.primaryColorHex}" />""")
         }
         val firstFrame = TimelineEngine.normalizeOrder(scene.frames).firstOrNull()
-        val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, firstFrame)
-        scene.orderedLayers().filter { it.visible }.forEach { layer ->
+        val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
+        val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
+        scene.orderedLayers().filter { layer ->
+            val eval = tick1States[layer.id]
+            layer.visible && (eval == null || (eval.visible && !eval.hasEndedHold))
+        }.forEach { layer ->
+            val evalFrame = tick1States[layer.id]?.activeFrame ?: firstFrame
             appendLine("""  <g id="${layer.id}" opacity="${layer.opacity}">""")
-            val allShapes = (layer.sceneShapes + firstFrame?.layerShapes?.get(layer.id).orEmpty()).map { sh ->
+            val allShapes = (layer.sceneShapes + evalFrame?.layerShapes?.get(layer.id).orEmpty()).map { sh ->
                 val targetPose = RigEngine.resolveTargetPose(sh.rigAttachment, layer.id, activePosesByLayer)
                 RigEngine.deformShape(sh, targetPose)
             }
@@ -703,7 +743,7 @@ object PackageExporter {
                     }
                 }
             }
-            val strokes = (layer.sceneStrokes + firstFrame?.layerDrawings?.get(layer.id).orEmpty()).map { st ->
+            val strokes = (layer.sceneStrokes + evalFrame?.layerDrawings?.get(layer.id).orEmpty()).map { st ->
                 val targetPose = RigEngine.resolveTargetPose(st.rigAttachment, layer.id, activePosesByLayer)
                 RigEngine.deformStroke(st, targetPose, w, h)
             }
@@ -785,7 +825,7 @@ object PackageExporter {
         } else {
             appendLine("2. Render scenes in `orderIndex` order; within each scene render `layers` sorted by `orderIndex` ascending (0 = back).")
             appendLine("3. Use top-left `(0, 0)` coordinates with `+X` right and `+Y` down.")
-            appendLine("4. Advance frame-by-frame drawings chronologically by `frames[i].orderIndex`, holding each cel for `exposureFrames / fps` seconds.")
+            appendLine("4. Evaluate each layer's timing independently by `layerId`: static layers hold for `holdFrames` (or the entire scene if `0`), while animated layers hold each cel for `layerExposures[layerId] ?: exposureFrames` ticks and clear automatically once their hold ends.")
             appendLine("5. Evaluate `motionTracks` and `cameraTrack` on the same millisecond timebase (`0..effectiveDurationMs`).")
         }
         if (options.sketchAsDirectionOnly) {

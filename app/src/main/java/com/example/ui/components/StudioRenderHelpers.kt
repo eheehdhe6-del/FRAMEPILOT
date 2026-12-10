@@ -49,6 +49,7 @@ import com.example.domain.model.ShapeType
 import com.example.domain.model.SkeletonPose
 import com.example.domain.model.TextAnimationStyle
 import com.example.engine.EvaluatedMotion
+import com.example.engine.LayerPlaybackState
 import com.example.engine.MotionEvaluator
 import com.example.engine.RigEngine
 import com.example.engine.SpatialMapGenerator
@@ -167,7 +168,8 @@ fun DrawScope.renderSceneDocument(
     ghostPrevScene: Pair<Scene, AnimationFrame?>? = null,
     ghostNextScene: Pair<Scene, AnimationFrame?>? = null,
     previousFrame2: AnimationFrame? = null,
-    backgroundImage: ImageBitmap? = null
+    backgroundImage: ImageBitmap? = null,
+    layerPlaybackStates: Map<String, LayerPlaybackState> = emptyMap()
 ) {
     val w = project.canvasWidth.toFloat().coerceAtLeast(1f)
     val h = project.canvasHeight.toFloat().coerceAtLeast(1f)
@@ -210,7 +212,7 @@ fun DrawScope.renderSceneDocument(
         )
     }
 
-    val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, activeFrame)
+    val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, activeFrame, layerPlaybackStates)
 
     // Cross-scene ghosts live beneath the current scene's layers so incoming/outgoing cuts frame cleanly
     if (onionSkinEnabled) {
@@ -249,6 +251,8 @@ fun DrawScope.renderSceneDocument(
     // Precompute layer centers for orbit / attach tracks
     val layerCenters = mutableMapOf<String, Pair<Float, Float>>()
     scene.orderedLayers().forEach { layer ->
+        val eval = layerPlaybackStates[layer.id]
+        if (!layer.visible || eval?.visible == false || eval?.hasEndedHold == true) return@forEach
         val b = SpatialMapGenerator.computeLayerBounds(layer, project.canvasWidth, project.canvasHeight, activePosesByLayer)
         if (b != null) layerCenters[layer.id] = b.centerX to b.centerY
     }
@@ -256,7 +260,9 @@ fun DrawScope.renderSceneDocument(
     // 3. Layers in ascending Z-order
     val orderedLayers = scene.orderedLayers()
     orderedLayers.forEach { layer ->
-        if (!layer.visible) return@forEach
+        val layerEval = layerPlaybackStates[layer.id]
+        if (!layer.visible || layerEval?.visible == false) return@forEach
+        if (layerEval?.hasEndedHold == true) return@forEach
 
         val layerTracks = if (evaluateMotionAtMs != null) {
             scene.motionTracks.filter { it.targetId == layer.id }
@@ -301,28 +307,37 @@ fun DrawScope.renderSceneDocument(
             val layerAlpha = (layer.opacity * combinedMotion.opacity).coerceIn(0f, 1f)
 
             val isStaticLayer = layer.effectiveIsStatic
-            val isFirstFrame = activeFrame == null || activeFrame.id == scene.orderedFrames().firstOrNull()?.id
+            val layerActiveFrame = if (layerEval != null) layerEval.activeFrame else activeFrame
+            val layerPrevFrame = if (layerEval != null) layerEval.previousFrame else previousFrame
+            val layerPrevFrame2 = if (layerEval != null) layerEval.previousFrame2 else previousFrame2
+            val layerNextFrame = if (layerEval != null) layerEval.nextFrame else nextFrame
+            val firstSceneFrameId = scene.orderedFrames().firstOrNull()?.id
+            val isFirstFrame = if (layerEval != null) {
+                layerEval.activeCelNumber == 1
+            } else {
+                layerActiveFrame == null || layerActiveFrame.id == firstSceneFrameId
+            }
 
-            val deformedShapes = if (isStaticLayer || (isFirstFrame && activeFrame?.layerShapes?.get(layer.id).isNullOrEmpty())) {
+            val deformedShapes = if (isStaticLayer || (isFirstFrame && layerActiveFrame?.layerShapes?.get(layer.id).isNullOrEmpty())) {
                 layer.sceneShapes.map { shape ->
                     val targetPose = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, activePosesByLayer)
                     RigEngine.deformShape(shape, targetPose)
                 }
             } else emptyList()
 
-            val deformedFrameShapes = activeFrame?.layerShapes?.get(layer.id).orEmpty().map { shape ->
+            val deformedFrameShapes = layerActiveFrame?.layerShapes?.get(layer.id).orEmpty().map { shape ->
                 val targetPose = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, activePosesByLayer)
                 RigEngine.deformShape(shape, targetPose)
             }
 
-            val deformedStrokes = if (isStaticLayer || (isFirstFrame && activeFrame?.layerDrawings?.get(layer.id).isNullOrEmpty())) {
+            val deformedStrokes = if (isStaticLayer || (isFirstFrame && layerActiveFrame?.layerDrawings?.get(layer.id).isNullOrEmpty())) {
                 layer.sceneStrokes.map { stroke ->
                     val targetPose = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, activePosesByLayer)
                     RigEngine.deformStroke(stroke, targetPose, project.canvasWidth, project.canvasHeight)
                 }
             } else emptyList()
 
-            val deformedFrameStrokes = activeFrame?.layerDrawings?.get(layer.id).orEmpty().map { stroke ->
+            val deformedFrameStrokes = layerActiveFrame?.layerDrawings?.get(layer.id).orEmpty().map { stroke ->
                 val targetPose = RigEngine.resolveTargetPose(stroke.rigAttachment, layer.id, activePosesByLayer)
                 RigEngine.deformStroke(stroke, targetPose, project.canvasWidth, project.canvasHeight)
             }
@@ -355,24 +370,24 @@ fun DrawScope.renderSceneDocument(
 
             // Per-layer Onion Skin Ghosts (only for active animated layers; static layers hold continuously)
             if (onionSkinEnabled && !isStaticLayer) {
-                if (previousFrame2 != null) {
+                if (layerPrevFrame2 != null) {
                     drawLayerOnionGhost(
                         project = project,
                         sourceScene = scene,
                         layer = layer,
-                        ghostFrame = previousFrame2,
+                        ghostFrame = layerPrevFrame2,
                         activePose = activePosesByLayer[layer.id],
                         tintHex = "#E11D48",
                         alphaFactor = 0.48f,
                         isCrossScene = false
                     )
                 }
-                if (previousFrame != null) {
+                if (layerPrevFrame != null) {
                     drawLayerOnionGhost(
                         project = project,
                         sourceScene = scene,
                         layer = layer,
-                        ghostFrame = previousFrame,
+                        ghostFrame = layerPrevFrame,
                         activePose = activePosesByLayer[layer.id],
                         tintHex = "#E11D48",
                         alphaFactor = 1f,
@@ -414,12 +429,12 @@ fun DrawScope.renderSceneDocument(
                         }
                     }
                 }
-                if (nextFrame != null) {
+                if (layerNextFrame != null) {
                     drawLayerOnionGhost(
                         project = project,
                         sourceScene = scene,
                         layer = layer,
-                        ghostFrame = nextFrame,
+                        ghostFrame = layerNextFrame,
                         activePose = activePosesByLayer[layer.id],
                         tintHex = "#2563EB",
                         alphaFactor = 0.90f,

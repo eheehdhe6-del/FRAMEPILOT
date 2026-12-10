@@ -626,7 +626,8 @@ fun StudioCanvas(
                     ghostPrevScene = ghostPrevScene,
                     ghostNextScene = ghostNextScene,
                     previousFrame2 = prevFrame2,
-                    backgroundImage = bgImageBitmap
+                    backgroundImage = bgImageBitmap,
+                    layerPlaybackStates = state.layerPlaybackStates
                 )
 
                 // Optional document grid

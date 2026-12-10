@@ -42,6 +42,7 @@ import com.example.domain.model.TextAnimationStyle
 import com.example.domain.model.defaultStickmanJoints
 import com.example.engine.CanvasTransformEngine
 import com.example.engine.CanvasViewportState
+import com.example.engine.LayerPlaybackState
 import com.example.engine.QuickShapeDetector
 import com.example.engine.QuickShapeKind
 import com.example.engine.RigBonePreset
@@ -171,6 +172,8 @@ data class StudioUiState(
     val activeMode: StudioMode = StudioMode.DRAW_FRAMES,
     val selectedLayerId: String = "",
     val selectedFrameId: String = "",
+    val layerSelectedFrameIds: Map<String, String> = emptyMap(),
+    val layerPlaybackStates: Map<String, LayerPlaybackState> = emptyMap(),
     val selectedShapeIds: Set<String> = emptySet(),
     val selectedTextIds: Set<String> = emptySet(),
     val selectedStrokeIds: Set<String> = emptySet(),
@@ -274,6 +277,12 @@ data class StudioUiState(
 
     fun activePoseFor(layer: Layer?): SkeletonPose? {
         layer ?: return null
+        if (!layer.visible) return null
+        val eval = layerPlaybackStates[layer.id]
+        if (eval != null) {
+            if (eval.hasEndedHold) return null
+            return eval.activeFrame?.layerPoses?.get(layer.id) ?: layer.skeletonPose
+        }
         return selectedFrame?.layerPoses?.get(layer.id) ?: layer.skeletonPose
     }
 
@@ -346,27 +355,64 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val firstLayer = preferredLayerForScene(firstScene)
             val firstFrame = firstScene?.orderedFrames()?.firstOrNull()
             _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    project = sanitized,
-                    activeSceneId = firstScene?.id ?: "",
-                    selectedLayerId = firstLayer?.id ?: "",
-                    selectedFrameId = firstFrame?.id ?: "",
-                    selectedShapeIds = emptySet(),
-                    selectedTextIds = emptySet(),
-                    selectedStrokeIds = emptySet(),
-                    multiSelectMode = false,
-                    hasCustomViewport = false,
-                    isCanvasFullscreen = false,
-                    hideToolsInFullscreen = false,
-                    showSafeArea = loaded.aspectRatioLabel == "9:16",
-                    canUndo = false,
-                    canRedo = false,
-                    saveStatus = SaveStatus.SAVED,
-                    tutorialStep = if (!loaded.tutorialCompleted) 0 else null
+                computeSyncedState(
+                    it.copy(
+                        isLoading = false,
+                        project = sanitized,
+                        activeSceneId = firstScene?.id ?: "",
+                        selectedLayerId = firstLayer?.id ?: "",
+                        selectedFrameId = firstFrame?.id ?: "",
+                        selectedShapeIds = emptySet(),
+                        selectedTextIds = emptySet(),
+                        selectedStrokeIds = emptySet(),
+                        multiSelectMode = false,
+                        hasCustomViewport = false,
+                        isCanvasFullscreen = false,
+                        hideToolsInFullscreen = false,
+                        showSafeArea = loaded.aspectRatioLabel == "9:16",
+                        canUndo = false,
+                        canRedo = false,
+                        saveStatus = SaveStatus.SAVED,
+                        tutorialStep = if (!loaded.tutorialCompleted) 0 else null
+                    )
                 )
             }
         }
+    }
+
+    private fun computeSyncedState(state: StudioUiState, overrideTick: Int? = null): StudioUiState {
+        val scene = state.activeScene ?: return state
+        val fps = state.project?.fps?.coerceAtLeast(1) ?: 24
+        val tick = overrideTick ?: run {
+            if (state.isPlaying) {
+                TimelineEngine.evaluateSceneLayersAtTimeMs(scene, fps, state.playheadTimeMs, reverse = false).first
+            } else {
+                val selLayerId = state.selectedLayerId
+                val selFrameId = state.selectedFrameId
+                val selLayer = scene.layers.find { it.id == selLayerId }
+                if (selLayer != null && !selLayer.effectiveIsStatic && selFrameId.isNotBlank()) {
+                    val ordered = scene.orderedFrames()
+                    val idx = ordered.indexOfFirst { it.id == selFrameId }.coerceAtLeast(0)
+                    val ranges = TimelineEngine.calculateLayerFrameRanges(scene, selLayerId)
+                    ranges.getOrNull(idx)?.startTick ?: 1
+                } else {
+                    val tickDurMs = 1000.0 / fps.toDouble()
+                    val total = scene.totalExposureTicks().coerceAtLeast(1)
+                    ((state.playheadTimeMs.coerceAtLeast(0L) / tickDurMs).toInt() + 1).coerceIn(1, total)
+                }
+            }
+        }
+        val states = TimelineEngine.evaluateSceneLayersAtTick(scene, tick)
+        val perLayerFrames = buildMap {
+            states.forEach { (lid, eval) ->
+                val fid = eval.activeFrame?.id
+                if (fid != null) put(lid, fid)
+            }
+        }
+        return state.copy(
+            layerPlaybackStates = states,
+            layerSelectedFrameIds = perLayerFrames
+        )
     }
 
     private fun mutateProject(
@@ -376,12 +422,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val current = _uiState.value.project ?: return
         if (recordUndo) undoRedo.recordBeforeChange(current)
         val updated = transform(current)
-        _uiState.update {
-            it.copy(
-                project = updated,
-                canUndo = undoRedo.canUndo,
-                canRedo = undoRedo.canRedo,
-                saveStatus = SaveStatus.DIRTY
+        _uiState.update { st ->
+            computeSyncedState(
+                st.copy(
+                    project = updated,
+                    canUndo = undoRedo.canUndo,
+                    canRedo = undoRedo.canRedo,
+                    saveStatus = SaveStatus.DIRTY
+                )
             )
         }
         scheduleAutosave()
@@ -449,14 +497,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             ?: preferredLayerForScene(scene)?.id.orEmpty()
 
         _uiState.update {
-            it.copy(
-                project = snapshot,
-                activeSceneId = scene?.id.orEmpty(),
-                selectedFrameId = frameId,
-                selectedLayerId = layerId,
-                canUndo = undoRedo.canUndo,
-                canRedo = undoRedo.canRedo,
-                saveStatus = SaveStatus.DIRTY
+            computeSyncedState(
+                it.copy(
+                    project = snapshot,
+                    activeSceneId = scene?.id.orEmpty(),
+                    selectedFrameId = frameId,
+                    selectedLayerId = layerId,
+                    canUndo = undoRedo.canUndo,
+                    canRedo = undoRedo.canRedo,
+                    saveStatus = SaveStatus.DIRTY
+                )
             )
         }
         scheduleAutosave()
@@ -636,6 +686,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val proj = state.project ?: return
         val layer = state.selectedLayer ?: return
+        if (!layer.visible) {
+            showToast("Layer '${layer.name}' is hidden")
+            return
+        }
         if (layer.locked) {
             showToast("Layer '${layer.name}' is locked")
             return
@@ -707,7 +761,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun eraseAt(docX: Float, docY: Float, recordUndo: Boolean = true): Boolean {
         val state = _uiState.value
         val layer = state.selectedLayer ?: return false
-        if (layer.locked) return false
+        if (!layer.visible || layer.locked) return false
         val radius = (state.brushSize * 1.8f).coerceAtLeast(18f)
 
         val isStatic = layer.effectiveIsStatic
@@ -754,6 +808,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         val state = _uiState.value
         val layer = state.selectedLayer ?: return
+        if (!layer.visible) {
+            showToast("Layer '${layer.name}' is hidden")
+            return
+        }
         if (layer.locked) {
             showToast("Layer '${layer.name}' is locked")
             return
@@ -819,7 +877,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (text.isBlank()) return
         val state = _uiState.value
         val layer = state.selectedLayer ?: return
-        if (layer.locked) return
+        if (!layer.visible || layer.locked) return
         val item = SceneText(
             id = UUID.randomUUID().toString(),
             layerId = layer.id,
@@ -883,7 +941,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         // 2. Hit-test closed drawn loops
         val activeLayer = state.selectedLayer
-        if (activeLayer != null && !activeLayer.locked) {
+        if (activeLayer != null && activeLayer.visible && !activeLayer.locked) {
             val closedStroke = activeLayer.sceneStrokes.reversed().firstOrNull { stroke ->
                 val targetPose = RigEngine.resolveTargetPose(stroke.rigAttachment, activeLayer.id, activePoses)
                 val deformed = RigEngine.deformStroke(stroke, targetPose, proj.canvasWidth, proj.canvasHeight)
@@ -1009,7 +1067,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val proj = state.project ?: return
         val scene = state.activeScene ?: return
         val activePoses = RigEngine.buildActivePosesByLayer(scene, state.selectedFrame)
-        val visibleLayers = scene.orderedLayers().reversed().filter { it.visible }
+        val visibleLayers = scene.orderedLayers().reversed().filter { it.visible && !it.locked }
 
         val hitText = visibleLayers.flatMap { layer ->
             layer.sceneTexts.reversed().map { tx ->
@@ -1140,7 +1198,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateActiveScene(recordUndo = recordUndo) { scene ->
             scene.copy(
                 layers = scene.layers.map { l ->
-                    if (l.locked) l else l.copy(
+                    if (!l.visible || l.locked) l else l.copy(
                         sceneShapes = l.sceneShapes.map { s ->
                             if (s.id in shapeIds) {
                                 val att = s.rigAttachment
@@ -1206,7 +1264,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             mutateActiveScene { scene ->
                 scene.copy(
                     layers = scene.layers.map { l ->
-                        l.copy(
+                        if (!l.visible || l.locked) l else l.copy(
                             sceneShapes = l.sceneShapes.map { s ->
                                 if (s.id == singleId) {
                                     val newW = if (s.shapeType == ShapeType.LINE || s.shapeType == ShapeType.ARROW) {
@@ -1264,7 +1322,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateActiveScene { scene ->
             scene.copy(
                 layers = scene.layers.map { l ->
-                    if (l.locked) l else l.copy(
+                    if (!l.visible || l.locked) l else l.copy(
                         sceneShapes = l.sceneShapes.map { s ->
                             if (s.id in shapeIds) {
                                 val cx = s.x + s.width / 2f
@@ -1320,7 +1378,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateActiveScene { scene ->
             scene.copy(
                 layers = scene.layers.map { l ->
-                    l.copy(
+                    if (!l.visible || l.locked) l else l.copy(
                         sceneTexts = l.sceneTexts.map { t ->
                             if (t.id in textIds) {
                                 t.copy(
@@ -1365,20 +1423,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         mutateActiveScene { sc ->
             val updatedLayers = sc.layers.map { l ->
-                val newShapes = l.sceneShapes.map { if (it.id in shapeIds) it.copy(groupId = groupId) else it }
-                val newTexts = l.sceneTexts.map { if (it.id in textIds) it.copy(groupId = groupId) else it }
-                val newStrokes = l.sceneStrokes.map { if (it.id in strokeIds) it.copy(groupId = groupId) else it }
-                val referencedHere = (newShapes.mapNotNull { it.groupId } +
-                    newTexts.mapNotNull { it.groupId } +
-                    newStrokes.mapNotNull { it.groupId }).toSet()
-                val baseGroups = l.groups.filter { it.id in referencedHere }
-                val finalGroups = if (l.id == hostLayerId) baseGroups + newGroup else baseGroups
-                l.copy(
-                    sceneShapes = newShapes,
-                    sceneTexts = newTexts,
-                    sceneStrokes = newStrokes,
-                    groups = finalGroups
-                )
+                if (!l.visible || l.locked) {
+                    l
+                } else {
+                    val newShapes = l.sceneShapes.map { if (it.id in shapeIds) it.copy(groupId = groupId) else it }
+                    val newTexts = l.sceneTexts.map { if (it.id in textIds) it.copy(groupId = groupId) else it }
+                    val newStrokes = l.sceneStrokes.map { if (it.id in strokeIds) it.copy(groupId = groupId) else it }
+                    val referencedHere = (newShapes.mapNotNull { it.groupId } +
+                        newTexts.mapNotNull { it.groupId } +
+                        newStrokes.mapNotNull { it.groupId }).toSet()
+                    val baseGroups = l.groups.filter { it.id in referencedHere }
+                    val finalGroups = if (l.id == hostLayerId) baseGroups + newGroup else baseGroups
+                    l.copy(
+                        sceneShapes = newShapes,
+                        sceneTexts = newTexts,
+                        sceneStrokes = newStrokes,
+                        groups = finalGroups
+                    )
+                }
             }
             sc.copy(layers = updatedLayers)
         }
@@ -1403,7 +1465,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateActiveScene { sc ->
             sc.copy(
                 layers = sc.layers.map { l ->
-                    l.copy(
+                    if (!l.visible || l.locked) l else l.copy(
                         sceneShapes = l.sceneShapes.map { if (it.groupId in groupIdsToRemove) it.copy(groupId = null) else it },
                         sceneTexts = l.sceneTexts.map { if (it.groupId in groupIdsToRemove) it.copy(groupId = null) else it },
                         sceneStrokes = l.sceneStrokes.map { if (it.groupId in groupIdsToRemove) it.copy(groupId = null) else it },
@@ -1424,18 +1486,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateActiveScene { scene ->
             scene.copy(
                 layers = scene.layers.map { l ->
-                    val newShapes = l.sceneShapes.filterNot { it.id in shapeIds }
-                    val newTexts = l.sceneTexts.filterNot { it.id in textIds }
-                    val newStrokes = l.sceneStrokes.filterNot { it.id in strokeIds }
-                    val usedGroupIds = (newShapes.mapNotNull { it.groupId } +
-                        newTexts.mapNotNull { it.groupId } +
-                        newStrokes.mapNotNull { it.groupId }).toSet()
-                    l.copy(
-                        sceneShapes = newShapes,
-                        sceneTexts = newTexts,
-                        sceneStrokes = newStrokes,
-                        groups = l.groups.filter { it.id in usedGroupIds }
-                    )
+                    if (!l.visible || l.locked) {
+                        l
+                    } else {
+                        val newShapes = l.sceneShapes.filterNot { it.id in shapeIds }
+                        val newTexts = l.sceneTexts.filterNot { it.id in textIds }
+                        val newStrokes = l.sceneStrokes.filterNot { it.id in strokeIds }
+                        val usedGroupIds = (newShapes.mapNotNull { it.groupId } +
+                            newTexts.mapNotNull { it.groupId } +
+                            newStrokes.mapNotNull { it.groupId }).toSet()
+                        l.copy(
+                            sceneShapes = newShapes,
+                            sceneTexts = newTexts,
+                            sceneStrokes = newStrokes,
+                            groups = l.groups.filter { it.id in usedGroupIds }
+                        )
+                    }
                 }
             )
         }
@@ -1452,7 +1518,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun clearActiveLayerOrFrame() {
         val state = _uiState.value
         val layer = state.selectedLayer ?: return
-        if (layer.locked) return
+        if (!layer.visible || layer.locked) return
         val isStatic = layer.effectiveIsStatic
         mutateActiveScene { scene ->
             if (isStatic) {
@@ -1483,12 +1549,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearAllCanvasDrawings() {
         val scene = _uiState.value.activeScene ?: return
-        val unlockedIds = scene.layers.filterNot { it.locked }.map { it.id }.toSet()
+        val editableIds = scene.layers.filter { it.visible && !it.locked }.map { it.id }.toSet()
         val hasContent = scene.layers.any {
-            it.id in unlockedIds && (it.sceneStrokes.isNotEmpty() || it.sceneShapes.isNotEmpty() || it.sceneTexts.isNotEmpty())
+            it.id in editableIds && (it.sceneStrokes.isNotEmpty() || it.sceneShapes.isNotEmpty() || it.sceneTexts.isNotEmpty())
         } || scene.frames.any { f ->
-            f.layerDrawings.any { (id, list) -> id in unlockedIds && list.isNotEmpty() } ||
-                f.layerShapes.any { (id, list) -> id in unlockedIds && list.isNotEmpty() }
+            f.layerDrawings.any { (id, list) -> id in editableIds && list.isNotEmpty() } ||
+                f.layerShapes.any { (id, list) -> id in editableIds && list.isNotEmpty() }
         }
         if (!hasContent) {
             showToast("Canvas is already clear")
@@ -1497,7 +1563,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateActiveScene(recordUndo = true) { sc ->
             sc.copy(
                 layers = sc.layers.map { l ->
-                    if (l.id in unlockedIds) {
+                    if (l.id in editableIds) {
                         l.copy(
                             sceneStrokes = emptyList(),
                             sceneShapes = emptyList(),
@@ -1508,8 +1574,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 },
                 frames = sc.frames.map { f ->
                     f.copy(
-                        layerDrawings = f.layerDrawings.filterKeys { it !in unlockedIds },
-                        layerShapes = f.layerShapes.filterKeys { it !in unlockedIds }
+                        layerDrawings = f.layerDrawings.filterKeys { it !in editableIds },
+                        layerShapes = f.layerShapes.filterKeys { it !in editableIds }
                     )
                 }
             )
@@ -1528,7 +1594,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // --- Layer Management ---
 
     fun selectLayer(layerId: String) {
-        _uiState.update { it.copy(selectedLayerId = layerId) }
+        _uiState.update { computeSyncedState(it.copy(selectedLayerId = layerId)) }
     }
 
     fun createLayer(name: String, category: LayerCategory, isStatic: Boolean? = null) {
@@ -1548,7 +1614,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val updated = (scene.layers + newLayer).mapIndexed { i, l -> l.copy(orderIndex = i) }
             scene.copy(layers = updated)
         }
-        _uiState.update { it.copy(selectedLayerId = newLayer.id) }
+        _uiState.update { computeSyncedState(it.copy(selectedLayerId = newLayer.id)) }
     }
 
     fun toggleLayerStatic(layerId: String) {
@@ -1574,7 +1640,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val shapes = layer.sceneShapes
                 sc.copy(
                     layers = sc.layers.map { l ->
-                        if (l.id == layerId) l.copy(isStatic = false, sceneStrokes = emptyList(), sceneShapes = emptyList()) else l
+                        if (l.id == layerId) l.copy(isStatic = false, holdFrames = 0, sceneStrokes = emptyList(), sceneShapes = emptyList()) else l
                     },
                     frames = sc.frames.map { f ->
                         if (f.id == firstFrameId) {
@@ -1630,7 +1696,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             sc.copy(layers = remaining)
         }
         val nextId = _uiState.value.activeScene?.orderedLayers()?.lastOrNull()?.id.orEmpty()
-        _uiState.update { it.copy(selectedLayerId = nextId) }
+        _uiState.update { computeSyncedState(it.copy(selectedLayerId = nextId)) }
     }
 
     fun moveLayer(layerId: String, delta: Int) {
@@ -1858,9 +1924,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val st = _uiState.value
         val proj = st.project ?: return
         val defaultJoints = defaultStickmanJoints(proj.canvasWidth / 2f, proj.canvasHeight / 2f)
-        val targetFrameId = st.selectedFrame?.id
-        val layerObj = st.activeScene?.layers?.find { it.id == layerId }
-        val editFramePose = targetFrameId != null && layerObj?.effectiveIsStatic != true
+        val layerObj = st.activeScene?.layers?.find { it.id == layerId } ?: return
+        if (!layerObj.visible || layerObj.locked) return
+        val targetFrameId = st.layerSelectedFrameIds[layerId] ?: st.selectedFrame?.id
+        val editFramePose = targetFrameId != null && !layerObj.effectiveIsStatic
 
         mutateActiveScene(recordUndo = recordUndo) { scene ->
             val layerBasePose = scene.layers.find { it.id == layerId }?.skeletonPose
@@ -1903,6 +1970,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val proj = st.project ?: return
         val scene = st.activeScene ?: return
         val layer = scene.layers.find { it.id == layerId } ?: return
+        if (!layer.visible || layer.locked) return
         if (layer.skeletonPose != null) return
         val bounds = SpatialMapGenerator.computeLayerBounds(layer, proj.canvasWidth, proj.canvasHeight)
         val cx = bounds?.centerX ?: (proj.canvasWidth / 2f)
@@ -1973,56 +2041,60 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateActiveScene(recordUndo = true) { sc ->
             sc.copy(
                 layers = sc.layers.map { l ->
-                    val withPose = if (needsNewRig && l.id == targetRigLayerId) l.copy(skeletonPose = resolvedPose) else l
-                    val updatedShapes = withPose.sceneShapes.map { sh ->
-                        if (sh.id in shapeIds) {
-                            attachedCount++
-                            sh.groupId?.let { touchedGroupIds += it }
-                            val baked = if (sh.rigAttachment != null) {
-                                RigEngine.deformShape(
-                                    sh,
-                                    RigEngine.resolveTargetPose(sh.rigAttachment, l.id, activePosesBefore)
-                                )
+                    if (!l.visible || l.locked) {
+                        l
+                    } else {
+                        val withPose = if (needsNewRig && l.id == targetRigLayerId) l.copy(skeletonPose = resolvedPose) else l
+                        val updatedShapes = withPose.sceneShapes.map { sh ->
+                            if (sh.id in shapeIds) {
+                                attachedCount++
+                                sh.groupId?.let { touchedGroupIds += it }
+                                val baked = if (sh.rigAttachment != null) {
+                                    RigEngine.deformShape(
+                                        sh,
+                                        RigEngine.resolveTargetPose(sh.rigAttachment, l.id, activePosesBefore)
+                                    )
+                                } else sh
+                                baked.copy(rigAttachment = attachment)
                             } else sh
-                            baked.copy(rigAttachment = attachment)
-                        } else sh
-                    }
-                    val updatedTexts = withPose.sceneTexts.map { tx ->
-                        if (tx.id in textIds) {
-                            attachedCount++
-                            tx.groupId?.let { touchedGroupIds += it }
-                            val baked = if (tx.rigAttachment != null) {
-                                RigEngine.deformText(
-                                    tx,
-                                    RigEngine.resolveTargetPose(tx.rigAttachment, l.id, activePosesBefore)
-                                )
-                            } else tx
-                            baked.copy(rigAttachment = attachment)
-                        } else tx
-                    }
-                    val updatedStrokes = withPose.sceneStrokes.map { st ->
-                        if (st.id in strokeIds) {
-                            attachedCount++
-                            st.groupId?.let { touchedGroupIds += it }
-                            val baked = if (st.rigAttachment != null) {
-                                RigEngine.deformStroke(
-                                    st,
-                                    RigEngine.resolveTargetPose(st.rigAttachment, l.id, activePosesBefore),
-                                    proj.canvasWidth,
-                                    proj.canvasHeight
-                                )
-                            } else st
-                            baked.copy(rigAttachment = attachment)
-                        } else st
-                    }
-                    withPose.copy(
-                        sceneShapes = updatedShapes,
-                        sceneTexts = updatedTexts,
-                        sceneStrokes = updatedStrokes,
-                        groups = withPose.groups.map { g ->
-                            if (g.id in touchedGroupIds) g.copy(rigAttachment = attachment) else g
                         }
-                    )
+                        val updatedTexts = withPose.sceneTexts.map { tx ->
+                            if (tx.id in textIds) {
+                                attachedCount++
+                                tx.groupId?.let { touchedGroupIds += it }
+                                val baked = if (tx.rigAttachment != null) {
+                                    RigEngine.deformText(
+                                        tx,
+                                        RigEngine.resolveTargetPose(tx.rigAttachment, l.id, activePosesBefore)
+                                    )
+                                } else tx
+                                baked.copy(rigAttachment = attachment)
+                            } else tx
+                        }
+                        val updatedStrokes = withPose.sceneStrokes.map { st ->
+                            if (st.id in strokeIds) {
+                                attachedCount++
+                                st.groupId?.let { touchedGroupIds += it }
+                                val baked = if (st.rigAttachment != null) {
+                                    RigEngine.deformStroke(
+                                        st,
+                                        RigEngine.resolveTargetPose(st.rigAttachment, l.id, activePosesBefore),
+                                        proj.canvasWidth,
+                                        proj.canvasHeight
+                                    )
+                                } else st
+                                baked.copy(rigAttachment = attachment)
+                            } else st
+                        }
+                        withPose.copy(
+                            sceneShapes = updatedShapes,
+                            sceneTexts = updatedTexts,
+                            sceneStrokes = updatedStrokes,
+                            groups = withPose.groups.map { g ->
+                                if (g.id in touchedGroupIds) g.copy(rigAttachment = attachment) else g
+                            }
+                        )
+                    }
                 }
             )
         }
@@ -2044,43 +2116,47 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         mutateActiveScene(recordUndo = true) { sc ->
             sc.copy(
                 layers = sc.layers.map { l ->
-                    l.copy(
-                        sceneShapes = l.sceneShapes.map { sh ->
-                            if (sh.id in shapeIds && sh.rigAttachment != null) {
-                                detachedCount++
-                                sh.groupId?.let { detachedGroupIds += it }
-                                RigEngine.deformShape(
-                                    sh,
-                                    RigEngine.resolveTargetPose(sh.rigAttachment, l.id, activePoses)
-                                ).copy(rigAttachment = null)
-                            } else sh
-                        },
-                        sceneTexts = l.sceneTexts.map { tx ->
-                            if (tx.id in textIds && tx.rigAttachment != null) {
-                                detachedCount++
-                                tx.groupId?.let { detachedGroupIds += it }
-                                RigEngine.deformText(
-                                    tx,
-                                    RigEngine.resolveTargetPose(tx.rigAttachment, l.id, activePoses)
-                                ).copy(rigAttachment = null)
-                            } else tx
-                        },
-                        sceneStrokes = l.sceneStrokes.map { st ->
-                            if (st.id in strokeIds && st.rigAttachment != null) {
-                                detachedCount++
-                                st.groupId?.let { detachedGroupIds += it }
-                                RigEngine.deformStroke(
-                                    st,
-                                    RigEngine.resolveTargetPose(st.rigAttachment, l.id, activePoses),
-                                    proj.canvasWidth,
-                                    proj.canvasHeight
-                                ).copy(rigAttachment = null)
-                            } else st
-                        },
-                        groups = l.groups.map { g ->
-                            if (g.id in detachedGroupIds) g.copy(rigAttachment = null) else g
-                        }
-                    )
+                    if (!l.visible || l.locked) {
+                        l
+                    } else {
+                        l.copy(
+                            sceneShapes = l.sceneShapes.map { sh ->
+                                if (sh.id in shapeIds && sh.rigAttachment != null) {
+                                    detachedCount++
+                                    sh.groupId?.let { detachedGroupIds += it }
+                                    RigEngine.deformShape(
+                                        sh,
+                                        RigEngine.resolveTargetPose(sh.rigAttachment, l.id, activePoses)
+                                    ).copy(rigAttachment = null)
+                                } else sh
+                            },
+                            sceneTexts = l.sceneTexts.map { tx ->
+                                if (tx.id in textIds && tx.rigAttachment != null) {
+                                    detachedCount++
+                                    tx.groupId?.let { detachedGroupIds += it }
+                                    RigEngine.deformText(
+                                        tx,
+                                        RigEngine.resolveTargetPose(tx.rigAttachment, l.id, activePoses)
+                                    ).copy(rigAttachment = null)
+                                } else tx
+                            },
+                            sceneStrokes = l.sceneStrokes.map { st ->
+                                if (st.id in strokeIds && st.rigAttachment != null) {
+                                    detachedCount++
+                                    st.groupId?.let { detachedGroupIds += it }
+                                    RigEngine.deformStroke(
+                                        st,
+                                        RigEngine.resolveTargetPose(st.rigAttachment, l.id, activePoses),
+                                        proj.canvasWidth,
+                                        proj.canvasHeight
+                                    ).copy(rigAttachment = null)
+                                } else st
+                            },
+                            groups = l.groups.map { g ->
+                                if (g.id in detachedGroupIds) g.copy(rigAttachment = null) else g
+                            }
+                        )
+                    }
                 }
             )
         }
@@ -2094,6 +2170,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val proj = state.project ?: return
         val sceneSnapshot = state.activeScene ?: return
         val layer = sceneSnapshot.layers.find { it.id == layerId } ?: return
+        if (!layer.visible || layer.locked) return
         val activePose = state.selectedFrame?.layerPoses?.get(layerId)
             ?: layer.skeletonPose
             ?: SkeletonPose(
@@ -2117,13 +2194,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Frame-by-Frame Timeline Operations (Single Chronological Source of Truth) ---
 
-    private fun frameStartTimeMs(scene: Scene, fps: Int, frameId: String): Long {
+    private fun frameStartTimeMs(scene: Scene, fps: Int, frameId: String, layerId: String? = null): Long {
         val safeFps = fps.coerceAtLeast(1)
         val ordered = scene.orderedFrames()
+        val selectedLayer = layerId?.takeIf { it.isNotBlank() }?.let { lid -> scene.layers.find { it.id == lid } }
+        val timingLayerId = when {
+            selectedLayer != null && !selectedLayer.effectiveIsStatic -> selectedLayer.id
+            else -> scene.orderedLayers().lastOrNull { !it.effectiveIsStatic }?.id
+        }
         var ticksBefore = 0
         for (f in ordered) {
             if (f.id == frameId) break
-            ticksBefore += f.exposureFrames.coerceAtLeast(1)
+            val exp = if (timingLayerId != null) f.exposureForLayer(timingLayerId) else f.exposureFrames.coerceAtLeast(1)
+            ticksBefore += exp
         }
         return (ticksBefore * 1000L / safeFps).coerceIn(0L, scene.effectiveDurationMs(safeFps))
     }
@@ -2137,12 +2220,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val scene = state.activeScene
         val fps = state.project?.fps ?: 12
-        val targetMs = if (scene != null) frameStartTimeMs(scene, fps, frameId) else state.playheadTimeMs
+        val targetMs = if (scene != null) frameStartTimeMs(scene, fps, frameId, state.selectedLayerId) else state.playheadTimeMs
+        val overrideTick = if (scene != null) {
+            val ordered = scene.orderedFrames()
+            val idx = ordered.indexOfFirst { it.id == frameId }.coerceAtLeast(0)
+            val selLayer = scene.layers.find { it.id == state.selectedLayerId }
+            val timingLayerId = if (selLayer != null && !selLayer.effectiveIsStatic) selLayer.id
+            else scene.orderedLayers().lastOrNull { !it.effectiveIsStatic }?.id
+            if (timingLayerId != null) {
+                TimelineEngine.calculateLayerFrameRanges(scene, timingLayerId).getOrNull(idx)?.startTick
+            } else null
+        } else null
         _uiState.update {
-            it.copy(
-                selectedFrameId = frameId,
-                playheadTimeMs = targetMs,
-                isPlaying = false
+            computeSyncedState(
+                it.copy(
+                    selectedFrameId = frameId,
+                    playheadTimeMs = targetMs,
+                    isPlaying = false
+                ),
+                overrideTick = overrideTick
             )
         }
     }
@@ -2160,11 +2256,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
         if (nextIdx in frames.indices) {
             val nextFrame = frames[nextIdx]
+            val targetMs = frameStartTimeMs(scene, fps, nextFrame.id, state.selectedLayerId)
+            val selLayer = scene.layers.find { it.id == state.selectedLayerId }
+            val timingLayerId = if (selLayer != null && !selLayer.effectiveIsStatic) selLayer.id
+            else scene.orderedLayers().lastOrNull { !it.effectiveIsStatic }?.id
+            val overrideTick = timingLayerId?.let { lid ->
+                TimelineEngine.calculateLayerFrameRanges(scene, lid).getOrNull(nextIdx)?.startTick
+            }
             _uiState.update {
-                it.copy(
-                    selectedFrameId = nextFrame.id,
-                    playheadTimeMs = frameStartTimeMs(scene, fps, nextFrame.id),
-                    isPlaying = false
+                computeSyncedState(
+                    it.copy(
+                        selectedFrameId = nextFrame.id,
+                        playheadTimeMs = targetMs,
+                        isPlaying = false
+                    ),
+                    overrideTick = overrideTick
                 )
             }
             return
@@ -2182,18 +2288,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             if (targetScene != null) {
                 val targetFrames = targetScene.orderedFrames()
                 val targetFrame = if (delta > 0) targetFrames.firstOrNull() else targetFrames.lastOrNull()
-                val targetMs = if (targetFrame != null) frameStartTimeMs(targetScene, fps, targetFrame.id) else 0L
+                val nextLayer = preferredLayerForScene(targetScene)
+                val targetMs = if (targetFrame != null) frameStartTimeMs(targetScene, fps, targetFrame.id, nextLayer?.id) else 0L
                 _uiState.update {
-                    it.copy(
-                        activeSceneId = targetScene.id,
-                        selectedLayerId = preferredLayerForScene(targetScene)?.id.orEmpty(),
-                        selectedFrameId = targetFrame?.id.orEmpty(),
-                        selectedShapeIds = emptySet(),
-                        selectedTextIds = emptySet(),
-                        selectedStrokeIds = emptySet(),
-                        multiSelectMode = false,
-                        playheadTimeMs = targetMs,
-                        isPlaying = false
+                    computeSyncedState(
+                        it.copy(
+                            activeSceneId = targetScene.id,
+                            selectedLayerId = nextLayer?.id.orEmpty(),
+                            selectedFrameId = targetFrame?.id.orEmpty(),
+                            selectedShapeIds = emptySet(),
+                            selectedTextIds = emptySet(),
+                            selectedStrokeIds = emptySet(),
+                            multiSelectMode = false,
+                            playheadTimeMs = targetMs,
+                            isPlaying = false
+                        )
                     )
                 }
                 return
@@ -2203,10 +2312,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val clampedIdx = nextIdx.coerceIn(0, frames.lastIndex)
         val clampedFrame = frames[clampedIdx]
         _uiState.update {
-            it.copy(
-                selectedFrameId = clampedFrame.id,
-                playheadTimeMs = frameStartTimeMs(scene, fps, clampedFrame.id),
-                isPlaying = false
+            computeSyncedState(
+                it.copy(
+                    selectedFrameId = clampedFrame.id,
+                    playheadTimeMs = frameStartTimeMs(scene, fps, clampedFrame.id, state.selectedLayerId),
+                    isPlaying = false
+                )
             )
         }
     }
@@ -2216,14 +2327,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val scene = state.activeScene ?: return
         val fps = state.project?.fps ?: 12
-        val res = TimelineEngine.addBlankFrameAfter(scene.frames, state.selectedFrameId)
+        val selLayer = state.selectedLayer
+        if (selLayer != null && (!selLayer.visible || selLayer.locked)) {
+            showToast(if (!selLayer.visible) "Enable layer '${selLayer.name}' to edit its frames" else "Unlock layer '${selLayer.name}' first")
+            return
+        }
+        val targetLayerId = if (selLayer != null && !selLayer.effectiveIsStatic) selLayer.id else ""
+        val res = TimelineEngine.addBlankFrameForLayer(scene.frames, state.selectedFrameId, targetLayerId)
         mutateActiveScene { it.copy(frames = res.frames) }
         val updatedScene = _uiState.value.activeScene ?: scene.copy(frames = res.frames)
+        val targetMs = frameStartTimeMs(updatedScene, fps, res.selectedFrameId, state.selectedLayerId)
         _uiState.update {
-            it.copy(
-                selectedFrameId = res.selectedFrameId,
-                playheadTimeMs = frameStartTimeMs(updatedScene, fps, res.selectedFrameId),
-                isPlaying = false
+            computeSyncedState(
+                it.copy(
+                    selectedFrameId = res.selectedFrameId,
+                    playheadTimeMs = targetMs,
+                    isPlaying = false
+                )
             )
         }
     }
@@ -2233,14 +2353,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val scene = state.activeScene ?: return
         val fps = state.project?.fps ?: 12
-        val res = TimelineEngine.duplicateFrameAfter(scene.frames, state.selectedFrameId)
+        val selLayer = state.selectedLayer
+        if (selLayer != null && (!selLayer.visible || selLayer.locked)) {
+            showToast(if (!selLayer.visible) "Enable layer '${selLayer.name}' to duplicate its cel" else "Unlock layer '${selLayer.name}' first")
+            return
+        }
+        val targetLayerId = if (selLayer != null && !selLayer.effectiveIsStatic) selLayer.id else ""
+        val res = TimelineEngine.duplicateFrameForLayer(scene.frames, state.selectedFrameId, targetLayerId)
         mutateActiveScene { it.copy(frames = res.frames) }
         val updatedScene = _uiState.value.activeScene ?: scene.copy(frames = res.frames)
+        val targetMs = frameStartTimeMs(updatedScene, fps, res.selectedFrameId, state.selectedLayerId)
         _uiState.update {
-            it.copy(
-                selectedFrameId = res.selectedFrameId,
-                playheadTimeMs = frameStartTimeMs(updatedScene, fps, res.selectedFrameId),
-                isPlaying = false
+            computeSyncedState(
+                it.copy(
+                    selectedFrameId = res.selectedFrameId,
+                    playheadTimeMs = targetMs,
+                    isPlaying = false
+                )
             )
         }
     }
@@ -2248,9 +2377,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteSelectedFrame() {
         val state = _uiState.value
         val scene = state.activeScene ?: return
-        val res = TimelineEngine.deleteFrame(scene.frames, state.selectedFrameId)
+        val selLayer = state.selectedLayer
+        if (selLayer != null && (!selLayer.visible || selLayer.locked)) {
+            showToast(if (!selLayer.visible) "Enable layer '${selLayer.name}' first" else "Unlock layer '${selLayer.name}' first")
+            return
+        }
+        val targetLayerId = if (selLayer != null && !selLayer.effectiveIsStatic) selLayer.id else ""
+        val res = TimelineEngine.deleteFrameForLayer(scene.frames, state.selectedFrameId, targetLayerId)
         mutateActiveScene { it.copy(frames = res.frames) }
-        _uiState.update { it.copy(selectedFrameId = res.selectedFrameId) }
+        _uiState.update { computeSyncedState(it.copy(selectedFrameId = res.selectedFrameId)) }
     }
 
     fun reorderFrame(fromIndex: Int, toIndex: Int) {
@@ -2267,10 +2402,36 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setSelectedLayerExposure(exposure: Int) {
-        val frameId = _uiState.value.selectedFrame?.id ?: return
-        val layerId = _uiState.value.selectedLayerId
+        val state = _uiState.value
+        val layer = state.selectedLayer ?: return
+        if (!layer.visible || layer.locked) {
+            showToast(if (!layer.visible) "Enable layer '${layer.name}' before changing hold duration" else "Unlock layer '${layer.name}' first")
+            return
+        }
+        if (layer.effectiveIsStatic) {
+            setLayerHoldFrames(layer.id, exposure)
+            return
+        }
+        val frameId = state.layerSelectedFrameIds[layer.id] ?: state.selectedFrame?.id ?: return
         mutateActiveScene { sc ->
-            sc.copy(frames = TimelineEngine.setLayerExposure(sc.frames, frameId, layerId, exposure))
+            sc.copy(frames = TimelineEngine.setLayerExposure(sc.frames, frameId, layer.id, exposure))
+        }
+    }
+
+    fun setLayerHoldFrames(layerId: String, holdFrames: Int) {
+        val state = _uiState.value
+        val layer = state.activeScene?.layers?.find { it.id == layerId } ?: return
+        if (!layer.visible || layer.locked) {
+            showToast(if (!layer.visible) "Enable layer '${layer.name}' before changing hold duration" else "Unlock layer '${layer.name}' first")
+            return
+        }
+        val clamped = holdFrames.coerceIn(0, 300)
+        mutateActiveScene { sc ->
+            sc.copy(
+                layers = sc.layers.map { l ->
+                    if (l.id == layerId) l.copy(holdFrames = clamped) else l
+                }
+            )
         }
     }
 
@@ -2307,14 +2468,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         val firstFrameId = targetScene?.orderedFrames()?.firstOrNull()?.id.orEmpty()
         _uiState.update {
-            it.copy(
-                isPlaying = false,
-                activeSceneId = targetScene?.id ?: it.activeSceneId,
-                selectedLayerId = if (targetScene != null && targetScene.id != it.activeSceneId) {
-                    preferredLayerForScene(targetScene)?.id.orEmpty()
-                } else it.selectedLayerId,
-                selectedFrameId = firstFrameId.ifBlank { it.selectedFrameId },
-                playheadTimeMs = 0L
+            computeSyncedState(
+                it.copy(
+                    isPlaying = false,
+                    activeSceneId = targetScene?.id ?: it.activeSceneId,
+                    selectedLayerId = if (targetScene != null && targetScene.id != it.activeSceneId) {
+                        preferredLayerForScene(targetScene)?.id.orEmpty()
+                    } else it.selectedLayerId,
+                    selectedFrameId = firstFrameId.ifBlank { it.selectedFrameId },
+                    playheadTimeMs = 0L
+                ),
+                overrideTick = 1
             )
         }
     }
@@ -2332,11 +2496,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val proj = state.project ?: return
         val scene = state.activeScene ?: return
         val clamped = ms.coerceIn(0L, scene.effectiveDurationMs(proj.fps))
-        val tick = TimelineEngine.frameAtTimeMs(scene, proj.fps, clamped, reverse = false)
+        val (tick, layerStates) = TimelineEngine.evaluateSceneLayersAtTimeMs(scene, proj.fps, clamped, reverse = false)
+        val perLayerFrames = buildMap {
+            layerStates.forEach { (lid, eval) ->
+                val fid = eval.activeFrame?.id
+                if (fid != null) put(lid, fid)
+            }
+        }
+        val selEval = layerStates[state.selectedLayerId]
+        val nextSelectedFrameId = selEval?.activeFrame?.id
+            ?: perLayerFrames.values.firstOrNull()
+            ?: state.selectedFrameId
         _uiState.update {
             it.copy(
                 playheadTimeMs = clamped,
-                selectedFrameId = tick?.frame?.id ?: it.selectedFrameId
+                selectedFrameId = nextSelectedFrameId,
+                layerSelectedFrameIds = perLayerFrames,
+                layerPlaybackStates = layerStates
             )
         }
     }
@@ -2361,15 +2537,28 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             acc += dur
         }
-        val tick = TimelineEngine.frameAtTimeMs(targetScene, fps, localMs, reverse = false)
+        val (_, layerStates) = TimelineEngine.evaluateSceneLayersAtTimeMs(targetScene, fps, localMs, reverse = false)
+        val perLayerFrames = buildMap {
+            layerStates.forEach { (lid, eval) ->
+                val fid = eval.activeFrame?.id
+                if (fid != null) put(lid, fid)
+            }
+        }
+        val nextLayerId = if (targetScene.id != state.activeSceneId) {
+            preferredLayerForScene(targetScene)?.id.orEmpty()
+        } else state.selectedLayerId
+        val nextFrameId = layerStates[nextLayerId]?.activeFrame?.id
+            ?: perLayerFrames.values.firstOrNull()
+            ?: targetScene.orderedFrames().firstOrNull()?.id
+            ?: state.selectedFrameId
         _uiState.update {
             it.copy(
                 activeSceneId = targetScene.id,
-                selectedLayerId = if (targetScene.id != it.activeSceneId) {
-                    preferredLayerForScene(targetScene)?.id.orEmpty()
-                } else it.selectedLayerId,
-                selectedFrameId = tick?.frame?.id ?: targetScene.orderedFrames().firstOrNull()?.id ?: it.selectedFrameId,
-                playheadTimeMs = localMs
+                selectedLayerId = nextLayerId,
+                selectedFrameId = nextFrameId,
+                playheadTimeMs = localMs,
+                layerSelectedFrameIds = perLayerFrames,
+                layerPlaybackStates = layerStates
             )
         }
     }
@@ -2389,7 +2578,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         playbackJob?.cancel()
-        _uiState.update { it.copy(isPlaying = true, playheadTimeMs = startCursor) }
+        _uiState.update {
+            computeSyncedState(
+                it.copy(isPlaying = true, playheadTimeMs = startCursor)
+            )
+        }
         playbackJob = viewModelScope.launch {
             var cursor = startCursor
             var lastWallMs = System.currentTimeMillis()
@@ -2401,17 +2594,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val fps = curProj.fps.coerceAtLeast(1)
                 val totalDuration = curScene.effectiveDurationMs(fps).coerceAtLeast(16L)
                 val safeCursor = cursor.coerceIn(0L, totalDuration)
-                val ticks = TimelineEngine.buildPlaybackTicks(curScene.frames, reverse = false)
-                val framesDur = curScene.framesDurationMs(fps)
-                val tick = if (ticks.isNotEmpty() && framesDur > 0) {
-                    val idx = ((safeCursor % framesDur) * ticks.size / framesDur).toInt().coerceIn(0, ticks.lastIndex)
-                    ticks[idx]
-                } else null
+                val (_, layerStates) = TimelineEngine.evaluateSceneLayersAtTimeMs(curScene, fps, safeCursor, reverse = false)
+                val perLayerFrames = buildMap {
+                    layerStates.forEach { (lid, eval) ->
+                        val fid = eval.activeFrame?.id
+                        if (fid != null) put(lid, fid)
+                    }
+                }
+                val selFrameId = layerStates[curState.selectedLayerId]?.activeFrame?.id
+                    ?: perLayerFrames.values.firstOrNull()
+                    ?: curState.selectedFrameId
 
                 _uiState.update {
                     it.copy(
                         playheadTimeMs = safeCursor,
-                        selectedFrameId = tick?.frame?.id ?: it.selectedFrameId
+                        selectedFrameId = selFrameId,
+                        layerSelectedFrameIds = perLayerFrames,
+                        layerPlaybackStates = layerStates
                     )
                 }
 
@@ -2430,22 +2629,28 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             val nextScene = orderedScenes[currentIdx + 1]
                             cursor = 0L
                             _uiState.update {
-                                it.copy(
-                                    activeSceneId = nextScene.id,
-                                    selectedLayerId = preferredLayerForScene(nextScene)?.id.orEmpty(),
-                                    selectedFrameId = nextScene.orderedFrames().firstOrNull()?.id.orEmpty(),
-                                    playheadTimeMs = 0L
+                                computeSyncedState(
+                                    it.copy(
+                                        activeSceneId = nextScene.id,
+                                        selectedLayerId = preferredLayerForScene(nextScene)?.id.orEmpty(),
+                                        selectedFrameId = nextScene.orderedFrames().firstOrNull()?.id.orEmpty(),
+                                        playheadTimeMs = 0L
+                                    ),
+                                    overrideTick = 1
                                 )
                             }
                         } else if (_uiState.value.loopPlayback) {
                             val firstScene = orderedScenes.firstOrNull() ?: curScene
                             cursor = 0L
                             _uiState.update {
-                                it.copy(
-                                    activeSceneId = firstScene.id,
-                                    selectedLayerId = preferredLayerForScene(firstScene)?.id.orEmpty(),
-                                    selectedFrameId = firstScene.orderedFrames().firstOrNull()?.id.orEmpty(),
-                                    playheadTimeMs = 0L
+                                computeSyncedState(
+                                    it.copy(
+                                        activeSceneId = firstScene.id,
+                                        selectedLayerId = preferredLayerForScene(firstScene)?.id.orEmpty(),
+                                        selectedFrameId = firstScene.orderedFrames().firstOrNull()?.id.orEmpty(),
+                                        playheadTimeMs = 0L
+                                    ),
+                                    overrideTick = 1
                                 )
                             }
                         } else {
@@ -2463,11 +2668,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             val prevDur = prevScene.effectiveDurationMs(fps).coerceAtLeast(16L)
                             cursor = prevDur
                             _uiState.update {
-                                it.copy(
-                                    activeSceneId = prevScene.id,
-                                    selectedLayerId = preferredLayerForScene(prevScene)?.id.orEmpty(),
-                                    selectedFrameId = prevScene.orderedFrames().lastOrNull()?.id.orEmpty(),
-                                    playheadTimeMs = prevDur
+                                computeSyncedState(
+                                    it.copy(
+                                        activeSceneId = prevScene.id,
+                                        selectedLayerId = preferredLayerForScene(prevScene)?.id.orEmpty(),
+                                        selectedFrameId = prevScene.orderedFrames().lastOrNull()?.id.orEmpty(),
+                                        playheadTimeMs = prevDur
+                                    )
                                 )
                             }
                         } else if (_uiState.value.loopPlayback) {
@@ -2475,19 +2682,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                             val lastDur = lastScene.effectiveDurationMs(fps).coerceAtLeast(16L)
                             cursor = lastDur
                             _uiState.update {
-                                it.copy(
-                                    activeSceneId = lastScene.id,
-                                    selectedLayerId = preferredLayerForScene(lastScene)?.id.orEmpty(),
-                                    selectedFrameId = lastScene.orderedFrames().lastOrNull()?.id.orEmpty(),
-                                    playheadTimeMs = lastDur
+                                computeSyncedState(
+                                    it.copy(
+                                        activeSceneId = lastScene.id,
+                                        selectedLayerId = preferredLayerForScene(lastScene)?.id.orEmpty(),
+                                        selectedFrameId = lastScene.orderedFrames().lastOrNull()?.id.orEmpty(),
+                                        playheadTimeMs = lastDur
+                                    )
                                 )
                             }
                         } else {
                             _uiState.update {
-                                it.copy(
-                                    isPlaying = false,
-                                    playheadTimeMs = 0L,
-                                    selectedFrameId = curScene.orderedFrames().firstOrNull()?.id ?: it.selectedFrameId
+                                computeSyncedState(
+                                    it.copy(
+                                        isPlaying = false,
+                                        playheadTimeMs = 0L,
+                                        selectedFrameId = curScene.orderedFrames().firstOrNull()?.id ?: it.selectedFrameId
+                                    ),
+                                    overrideTick = 1
                                 )
                             }
                             break
@@ -2560,16 +2772,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val scene = _uiState.value.project?.scenes?.find { it.id == sceneId } ?: return
         playbackJob?.cancel()
         _uiState.update {
-            it.copy(
-                activeSceneId = scene.id,
-                selectedLayerId = preferredLayerForScene(scene)?.id.orEmpty(),
-                selectedFrameId = scene.orderedFrames().firstOrNull()?.id.orEmpty(),
-                selectedShapeIds = emptySet(),
-                selectedTextIds = emptySet(),
-                selectedStrokeIds = emptySet(),
-                multiSelectMode = false,
-                playheadTimeMs = 0L,
-                isPlaying = false
+            computeSyncedState(
+                it.copy(
+                    activeSceneId = scene.id,
+                    selectedLayerId = preferredLayerForScene(scene)?.id.orEmpty(),
+                    selectedFrameId = scene.orderedFrames().firstOrNull()?.id.orEmpty(),
+                    selectedShapeIds = emptySet(),
+                    selectedTextIds = emptySet(),
+                    selectedStrokeIds = emptySet(),
+                    multiSelectMode = false,
+                    playheadTimeMs = 0L,
+                    isPlaying = false
+                ),
+                overrideTick = 1
             )
         }
     }

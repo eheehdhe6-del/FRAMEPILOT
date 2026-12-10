@@ -122,11 +122,17 @@ object RigEngine {
 
     fun buildActivePosesByLayer(
         scene: Scene,
-        activeFrame: AnimationFrame?
+        activeFrame: AnimationFrame?,
+        layerPlaybackStates: Map<String, LayerPlaybackState> = emptyMap()
     ): Map<String, SkeletonPose> {
         val map = linkedMapOf<String, SkeletonPose>()
         scene.layers.forEach { layer ->
-            val pose = activeFrame?.layerPoses?.get(layer.id) ?: layer.skeletonPose
+            val eval = layerPlaybackStates[layer.id]
+            if (eval != null && (!eval.visible || eval.hasEndedHold)) {
+                return@forEach
+            }
+            val frameForLayer = if (eval != null) eval.activeFrame else activeFrame
+            val pose = frameForLayer?.layerPoses?.get(layer.id) ?: layer.skeletonPose
             if (pose != null) {
                 map[layer.id] = pose
             }

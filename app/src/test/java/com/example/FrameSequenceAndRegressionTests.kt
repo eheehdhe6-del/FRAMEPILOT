@@ -5,11 +5,20 @@ import com.example.data.PackageImporter
 import com.example.data.SampleProjects
 import com.example.domain.model.AnimationFrame
 import com.example.domain.model.DrawingStroke
+import com.example.domain.model.FramePilotProject
+import com.example.domain.model.Layer
+import com.example.domain.model.LayerCategory
+import com.example.domain.model.Scene
+import com.example.domain.model.SceneShape
+import com.example.domain.model.ShapeType
 import com.example.domain.model.StrokePoint
+import com.example.engine.SpatialMapGenerator
 import com.example.engine.TimelineEngine
 import com.example.engine.UndoRedoManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -221,5 +230,208 @@ class FrameSequenceAndRegressionTests {
         val updatedBg = bgLayer.copy(sceneStrokes = listOf(bgStroke))
         assertEquals(1, updatedBg.sceneStrokes.size)
         assertTrue(nextResult.frames[1].layerDrawings[bgLayer.id].isNullOrEmpty())
+    }
+
+    @Test
+    fun `test 10 holding layer 9 background for 90 frames leaves animated character and object layers independent`() {
+        val bgLayer = Layer(
+            id = "layer-9-bg",
+            name = "Layer 9 Background",
+            category = LayerCategory.BACKGROUND,
+            orderIndex = 0,
+            isStatic = true,
+            holdFrames = 90,
+            sceneStrokes = listOf(
+                DrawingStroke(
+                    id = "bg-skyline",
+                    layerId = "layer-9-bg",
+                    points = listOf(StrokePoint(0f, 1400f), StrokePoint(1080f, 1400f))
+                )
+            )
+        )
+        val charLayer = Layer(
+            id = "layer-1-char",
+            name = "Layer 1 Character",
+            category = LayerCategory.CHARACTER,
+            orderIndex = 1,
+            isStatic = false
+        )
+        val propLayer = Layer(
+            id = "layer-2-prop",
+            name = "Layer 2 Ball",
+            category = LayerCategory.PROPS,
+            orderIndex = 2,
+            isStatic = false
+        )
+
+        val f1Stroke = DrawingStroke(id = "char-f1", layerId = charLayer.id, points = listOf(StrokePoint(200f, 500f), StrokePoint(300f, 700f)))
+        val propStroke = DrawingStroke(id = "prop-f1", layerId = propLayer.id, points = listOf(StrokePoint(600f, 600f), StrokePoint(650f, 650f)))
+        val frame1 = AnimationFrame(
+            id = "cel-1",
+            orderIndex = 0,
+            exposureFrames = 1,
+            layerDrawings = mapOf(
+                charLayer.id to listOf(f1Stroke),
+                propLayer.id to listOf(propStroke)
+            ),
+            layerExposures = mapOf(
+                charLayer.id to 24,
+                propLayer.id to 12
+            )
+        )
+        val frame2 = AnimationFrame(
+            id = "cel-2",
+            orderIndex = 1,
+            exposureFrames = 1,
+            layerExposures = mapOf(
+                charLayer.id to 1,
+                propLayer.id to 12
+            )
+        )
+
+        val scene = Scene(
+            id = "scene-1",
+            name = "Independent Holds",
+            layers = listOf(bgLayer, charLayer, propLayer),
+            frames = listOf(frame1, frame2)
+        )
+
+        assertEquals(90, scene.layerExposureTicks(bgLayer.id))
+        assertEquals(25, scene.layerExposureTicks(charLayer.id))
+        assertEquals(24, scene.layerExposureTicks(propLayer.id))
+        assertEquals(90, scene.totalExposureTicks())
+
+        // At tick 10: all three layers active
+        val at10 = TimelineEngine.evaluateSceneLayersAtTick(scene, 10)
+        assertEquals(frame1.id, at10[charLayer.id]?.activeFrame?.id)
+        assertFalse(at10[charLayer.id]?.hasEndedHold == true)
+        assertEquals(frame1.id, at10[propLayer.id]?.activeFrame?.id)
+        assertFalse(at10[propLayer.id]?.hasEndedHold == true)
+        assertFalse(at10[bgLayer.id]?.hasEndedHold == true)
+
+        // At tick 15: Layer 2 Ball moved to cel 2 (blank), Character STILL on cel 1 (f1..24), Background STILL holding (f1..90)
+        val at15 = TimelineEngine.evaluateSceneLayersAtTick(scene, 15)
+        assertEquals(frame1.id, at15[charLayer.id]?.activeFrame?.id)
+        assertEquals(frame2.id, at15[propLayer.id]?.activeFrame?.id)
+        assertFalse(at15[bgLayer.id]?.hasEndedHold == true)
+
+        // At tick 25: Character transitions to cel 2 (blank), Prop hold (24f total) has ended & cleared, Background still active!
+        val at25 = TimelineEngine.evaluateSceneLayersAtTick(scene, 25)
+        assertEquals(frame2.id, at25[charLayer.id]?.activeFrame?.id)
+        assertTrue(at25[charLayer.id]?.activeFrame?.layerDrawings?.get(charLayer.id).isNullOrEmpty())
+        assertTrue(at25[propLayer.id]?.hasEndedHold == true)
+        assertNull(at25[propLayer.id]?.activeFrame)
+        assertFalse(at25[bgLayer.id]?.hasEndedHold == true)
+
+        // At tick 90: Character & Prop holds both finished & cleared, Layer 9 Background still holds!
+        val at90 = TimelineEngine.evaluateSceneLayersAtTick(scene, 90)
+        assertTrue(at90[charLayer.id]?.hasEndedHold == true)
+        assertTrue(at90[propLayer.id]?.hasEndedHold == true)
+        assertFalse(at90[bgLayer.id]?.hasEndedHold == true)
+
+        // Verify export captures per-layer independent timing cleanly
+        val project = FramePilotProject(
+            name = "Independent Timing Export",
+            createdAtIso = "2026-12-08T00:00:00Z",
+            updatedAtIso = "2026-12-08T00:00:00Z",
+            fps = 24,
+            scenes = listOf(scene)
+        )
+        val pkg = PackageExporter.generatePackage(project)
+        val frameMd = pkg.files["frames/frames-sequence.md"].orEmpty()
+        val animPlan = pkg.files["animation-plan.md"].orEmpty()
+        assertTrue(frameMd.contains("90f"))
+        assertTrue(frameMd.contains("Layer 1 Character"))
+        assertTrue(animPlan.contains("90f explicit"))
+    }
+
+    @Test
+    fun `test 11 per-layer frame edits and disabled layer isolation leave unmodified layers untouched`() {
+        val layer1Stroke = DrawingStroke(id = "l1-s1", layerId = "layer-1", points = listOf(StrokePoint(100f, 100f), StrokePoint(200f, 200f)))
+        val disabledStroke = DrawingStroke(id = "disabled-s1", layerId = "layer-disabled", points = listOf(StrokePoint(500f, 500f), StrokePoint(700f, 700f)))
+        val layer9Stroke = DrawingStroke(id = "l9-s1", layerId = "layer-9", points = listOf(StrokePoint(50f, 1500f), StrokePoint(900f, 1500f)))
+
+        val layer1 = Layer(id = "layer-1", name = "Layer 1", category = LayerCategory.CHARACTER, orderIndex = 2, visible = true)
+        val disabledLayer = Layer(
+            id = "layer-disabled",
+            name = "Disabled Guide Layer",
+            category = LayerCategory.PROPS,
+            orderIndex = 1,
+            visible = false,
+            sceneShapes = listOf(SceneShape(id = "disabled-shape", layerId = "layer-disabled", shapeType = ShapeType.RECTANGLE, x = 200f, y = 200f, width = 100f, height = 100f))
+        )
+        val layer9 = Layer(id = "layer-9", name = "Layer 9 Background", category = LayerCategory.BACKGROUND, orderIndex = 0, isStatic = true, holdFrames = 90)
+
+        val cel1 = AnimationFrame(
+            id = "cel-1",
+            orderIndex = 0,
+            exposureFrames = 1,
+            layerDrawings = mapOf(
+                layer1.id to listOf(layer1Stroke),
+                disabledLayer.id to listOf(disabledStroke),
+                layer9.id to listOf(layer9Stroke)
+            ),
+            layerExposures = mapOf(
+                layer1.id to 6,
+                disabledLayer.id to 48
+            )
+        )
+
+        // 1. Editing Layer 1 hold duration leaves disabledLayer's 48f hold untouched
+        val afterHold = TimelineEngine.setLayerExposure(listOf(cel1), cel1.id, layer1.id, 24)
+        assertEquals(24, afterHold.first().exposureForLayer(layer1.id))
+        assertEquals(48, afterHold.first().exposureForLayer(disabledLayer.id))
+        assertEquals(1, afterHold.first().exposureFrames)
+
+        // 2. Adding a blank frame for Layer 1 creates an empty cel without copying disabled/layer9 data
+        val afterBlank = TimelineEngine.addBlankFrameForLayer(afterHold, cel1.id, layer1.id)
+        assertEquals(2, afterBlank.frames.size)
+        assertTrue(afterBlank.frames[1].layerDrawings[layer1.id].isNullOrEmpty())
+        assertEquals(48, afterBlank.frames[0].exposureForLayer(disabledLayer.id))
+        assertEquals(listOf(disabledStroke), afterBlank.frames[0].layerDrawings[disabledLayer.id])
+
+        // 3. Duplicating cel for Layer 1 duplicates ONLY Layer 1, never cloning disabledLayer strokes
+        val afterDup = TimelineEngine.duplicateFrameForLayer(afterBlank.frames, cel1.id, layer1.id)
+        assertEquals(3, afterDup.frames.size)
+        val duplicatedCel = afterDup.frames[1]
+        assertEquals(1, duplicatedCel.layerDrawings[layer1.id]?.size)
+        assertEquals(24, duplicatedCel.exposureForLayer(layer1.id))
+        assertTrue(duplicatedCel.layerDrawings[disabledLayer.id].isNullOrEmpty())
+        assertTrue(duplicatedCel.layerDrawings[layer9.id].isNullOrEmpty())
+
+        // 4. Deleting cel 1 for Layer 1 clears ONLY Layer 1 on cel 1 while preserving disabledLayer & layer9 on cel 1
+        val afterDel = TimelineEngine.deleteFrameForLayer(afterDup.frames, cel1.id, layer1.id)
+        assertEquals(3, afterDel.frames.size)
+        val updatedCel1 = afterDel.frames[0]
+        assertTrue(updatedCel1.layerDrawings[layer1.id].isNullOrEmpty())
+        assertEquals(listOf(disabledStroke), updatedCel1.layerDrawings[disabledLayer.id])
+        assertEquals(listOf(layer9Stroke), updatedCel1.layerDrawings[layer9.id])
+        assertEquals(48, updatedCel1.exposureForLayer(disabledLayer.id))
+
+        // 5. Disabled layer artwork is omitted from ASCII canvas render & SVG snapshot
+        val scene = Scene(
+            id = "iso-scene",
+            layers = listOf(layer9, disabledLayer, layer1),
+            frames = afterDel.frames
+        )
+        val project = FramePilotProject(
+            name = "Isolation Export",
+            createdAtIso = "2026-12-08T00:00:00Z",
+            updatedAtIso = "2026-12-08T00:00:00Z",
+            fps = 24,
+            scenes = listOf(scene)
+        )
+        val ascii = SpatialMapGenerator.buildVisualAsciiCanvas(
+            w = 1080,
+            h = 1920,
+            layers = scene.orderedLayers(),
+            frameOverlay = updatedCel1,
+            layerPlaybackStates = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
+        )
+        assertFalse(ascii.contains("Disabled Guide Layer"))
+        val pkg = PackageExporter.generatePackage(project)
+        val svg = pkg.files["assets/scene_1_iso-scene.svg"].orEmpty()
+        assertFalse(svg.contains("""id="layer-disabled""""))
+        assertTrue(svg.contains("""id="layer-9""""))
     }
 }

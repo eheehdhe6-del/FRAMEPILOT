@@ -1798,6 +1798,47 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleLayerOnionSkin(layerId: String) {
+        val state = _uiState.value
+        val scene = state.activeScene ?: return
+        val layer = scene.layers.find { it.id == layerId } ?: return
+        if (layer.effectiveIsStatic) {
+            showToast("Static layers hold across frames and do not use onion skinning")
+            return
+        }
+        val activeId = state.selectedLayerId
+        val currentlyShown = layer.effectiveOnionSkinEnabled(activeId)
+        val nextOverride: Boolean? = if (currentlyShown) {
+            if (layer.id == activeId) false else null
+        } else {
+            if (layer.id == activeId) null else true
+        }
+        mutateActiveScene(recordUndo = false) { sc ->
+            sc.copy(
+                layers = sc.layers.map { l ->
+                    if (l.id == layerId) l.copy(onionSkinEnabled = nextOverride) else l
+                }
+            )
+        }
+        val msg = when (nextOverride) {
+            true -> "Onion skin pinned ON for '${layer.name}'"
+            false -> "Onion skin turned OFF for '${layer.name}'"
+            null -> if (layer.id == activeId) {
+                "Onion skin ON for active layer '${layer.name}'"
+            } else {
+                "Onion skin set to active-layer-only for '${layer.name}'"
+            }
+        }
+        showToast(msg)
+    }
+
+    fun resetOnionSkinToActiveLayerOnly() {
+        mutateActiveScene(recordUndo = false) { sc ->
+            sc.copy(layers = sc.layers.map { l -> l.copy(onionSkinEnabled = null) })
+        }
+        showToast("Onion skin scoped to active layer only")
+    }
+
     fun updateBackground(spec: BackgroundSpec) {
         mutateActiveScene { scene -> scene.copy(background = spec) }
     }

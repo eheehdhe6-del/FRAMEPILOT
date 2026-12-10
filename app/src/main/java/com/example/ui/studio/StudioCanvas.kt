@@ -627,7 +627,8 @@ fun StudioCanvas(
                     ghostNextScene = ghostNextScene,
                     previousFrame2 = prevFrame2,
                     backgroundImage = bgImageBitmap,
-                    layerPlaybackStates = state.layerPlaybackStates
+                    layerPlaybackStates = state.layerPlaybackStates,
+                    activeLayerId = state.selectedLayer?.id ?: state.selectedLayerId
                 )
 
                 // Optional document grid

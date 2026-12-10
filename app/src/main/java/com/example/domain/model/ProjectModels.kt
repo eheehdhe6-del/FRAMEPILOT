@@ -270,9 +270,15 @@ data class Layer(
     val sceneTexts: List<SceneText> = emptyList(),
     val skeletonPose: SkeletonPose? = null,
     val groups: List<ElementGroup> = emptyList(),
-    val holdFrames: Int = 0
+    val holdFrames: Int = 0,
+    val onionSkinEnabled: Boolean? = null
 ) {
     val effectiveIsStatic: Boolean get() = isStatic || category == LayerCategory.BACKGROUND
+
+    fun effectiveOnionSkinEnabled(activeLayerId: String?): Boolean {
+        if (effectiveIsStatic) return false
+        return onionSkinEnabled ?: (activeLayerId == null || id == activeLayerId)
+    }
 }
 
 @JsonClass(generateAdapter = true)

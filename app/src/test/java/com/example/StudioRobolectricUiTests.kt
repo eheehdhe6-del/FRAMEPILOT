@@ -582,6 +582,19 @@ class StudioRobolectricUiTests {
         composeTestRule.onNodeWithTag("toggle_static_layer_layer-bg-park").performScrollTo().assertTextContains("Static · Holds Scene")
         composeTestRule.onNodeWithTag("toggle_static_layer_layer-char-stickman").performScrollTo().assertTextContains("Animated · Cels")
 
+        // Verify active-layer-only onion-skin pills: Stickman (active) is Onion: Active, Butterfly (inactive) is Onion: Off
+        composeTestRule.onNodeWithTag("toggle_onion_layer_layer-char-stickman").performScrollTo().assertTextContains("Onion: Active")
+        composeTestRule.onNodeWithTag("toggle_onion_layer_layer-prop-butterfly").performScrollTo().assertTextContains("Onion: Off")
+        composeTestRule.onNodeWithTag("toggle_onion_layer_layer-bg-park").assertDoesNotExist()
+
+        // Toggle inactive Butterfly onion skin ON, then Reset to Active Only
+        composeTestRule.onNodeWithTag("toggle_onion_layer_layer-prop-butterfly").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("toggle_onion_layer_layer-prop-butterfly").performScrollTo().assertTextContains("Onion: On")
+        composeTestRule.onNodeWithTag("reset_onion_active_only_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("toggle_onion_layer_layer-prop-butterfly").performScrollTo().assertTextContains("Onion: Off")
+
         // Toggle static mode for hero layer and verify it updates
         composeTestRule.onNodeWithTag("toggle_static_layer_layer-char-stickman").performScrollTo().performClick()
         composeTestRule.waitForIdle()

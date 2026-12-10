@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Lock
@@ -111,7 +113,12 @@ fun LayersSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Layers & Environment", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
-                    Text("Top layer sits in front of layers below.", style = MaterialTheme.typography.bodySmall, color = colors.inkSlate)
+                    Text(
+                        if (state.isStaticProject) "Top layer sits in front of layers below."
+                        else "Top layer sits in front · Onion skin defaults to active layer only.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSlate
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
@@ -214,6 +221,26 @@ fun LayersSheet(
                 }
             }
 
+            if (!state.isStaticProject && scene.layers.any { it.onionSkinEnabled != null }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Custom onion-skin overrides active",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.mint
+                    )
+                    TextButton(
+                        onClick = { viewModel.resetOnionSkinToActiveLayerOnly() },
+                        modifier = Modifier.testTag("reset_onion_active_only_button")
+                    ) {
+                        Text("Reset to Active Only", color = colors.mint)
+                    }
+                }
+            }
+
             // Layers list
             layersTopFirst.forEach { layer ->
                 val isSelected = layer.id == state.selectedLayerId
@@ -272,12 +299,12 @@ fun LayersSheet(
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (!state.isStaticProject) {
+                        if (!state.isStaticProject) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = if (layer.effectiveIsStatic) colors.skySoft else colors.coralSoft.copy(alpha = 0.8f),
@@ -286,19 +313,72 @@ fun LayersSheet(
                                         if (layer.effectiveIsStatic) colors.sky.copy(alpha = 0.45f) else colors.coral.copy(alpha = 0.45f)
                                     ),
                                     modifier = Modifier
+                                        .defaultMinSize(minHeight = 32.dp)
                                         .clickable { viewModel.toggleLayerStatic(layer.id) }
                                         .testTag("toggle_static_layer_${layer.id}")
                                 ) {
-                                    Text(
-                                        if (layer.effectiveIsStatic) "Static · Holds Scene" else "Animated · Cels",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (layer.effectiveIsStatic) colors.sky else colors.coral,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            if (layer.effectiveIsStatic) "Static · Holds Scene" else "Animated · Cels",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (layer.effectiveIsStatic) colors.sky else colors.coral
+                                        )
+                                    }
+                                }
+                                if (!layer.effectiveIsStatic) {
+                                    val isLayerOnionShown = state.onionSkinEnabled &&
+                                        layer.effectiveOnionSkinEnabled(state.selectedLayerId)
+                                    val onionLabel = when {
+                                        !state.onionSkinEnabled -> "Onion: Muted"
+                                        layer.onionSkinEnabled == true -> "Onion: On"
+                                        layer.onionSkinEnabled == false -> "Onion: Off"
+                                        layer.id == state.selectedLayerId -> "Onion: Active"
+                                        else -> "Onion: Off"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (isLayerOnionShown) colors.mintSoft else colors.well,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isLayerOnionShown) colors.mint.copy(alpha = 0.50f) else colors.border
+                                        ),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 32.dp)
+                                            .clickable { viewModel.toggleLayerOnionSkin(layer.id) }
+                                            .testTag("toggle_onion_layer_${layer.id}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Flip,
+                                                contentDescription = "Toggle onion skin for ${layer.name}",
+                                                tint = if (isLayerOnionShown) colors.mint else colors.inkSlate,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                onionLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isLayerOnionShown) colors.mint else colors.inkSlate
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                            Spacer(Modifier.weight(1f))
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             IconButton(onClick = { viewModel.moveLayer(layer.id, +1) }, modifier = Modifier.size(34.dp)) {
                                 Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move layer forward", tint = colors.inkSlate, modifier = Modifier.size(17.dp))
                             }

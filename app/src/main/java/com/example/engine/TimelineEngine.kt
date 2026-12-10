@@ -4,6 +4,7 @@ import com.example.domain.model.AnimationFrame
 import com.example.domain.model.Layer
 import com.example.domain.model.Scene
 import java.util.UUID
+import kotlin.math.roundToInt
 
 data class TimelineFrameResult(
     val frames: List<AnimationFrame>,
@@ -32,6 +33,12 @@ data class LayerPlaybackState(
     val activeCelNumber: Int,
     val totalLayerCels: Int,
     val hasEndedHold: Boolean
+)
+
+data class LayerOnionFrames(
+    val previousFrame: AnimationFrame?,
+    val previousFrame2: AnimationFrame?,
+    val nextFrame: AnimationFrame?
 )
 
 object TimelineEngine {
@@ -465,6 +472,7 @@ object TimelineEngine {
         val matchedRange = ranges.firstOrNull { safeTick in it.startTick..it.endTick }
         if (matchedRange != null) {
             val idx = matchedRange.frameIndex
+            val onion = resolveLayerOnionFrames(scene, layer, idx)
             return LayerPlaybackState(
                 layerId = layer.id,
                 visible = layer.visible,
@@ -473,9 +481,9 @@ object TimelineEngine {
                 holdDurationFrames = matchedRange.exposure,
                 totalLayerTicks = totalLayerTicks,
                 activeFrame = orderedFrames.getOrNull(idx),
-                previousFrame = if (idx > 0) orderedFrames[idx - 1] else null,
-                previousFrame2 = if (idx > 1) orderedFrames[idx - 2] else null,
-                nextFrame = if (idx < orderedFrames.lastIndex) orderedFrames[idx + 1] else null,
+                previousFrame = onion.previousFrame,
+                previousFrame2 = onion.previousFrame2,
+                nextFrame = onion.nextFrame,
                 activeCelNumber = matchedRange.visibleFrameNumber,
                 totalLayerCels = orderedFrames.size,
                 hasEndedHold = false
@@ -492,7 +500,6 @@ object TimelineEngine {
 
         if (hasPerLayerHoldOrMultiCel || orderedFrames.isEmpty()) {
             // Animated layer's hold finished -> clears automatically to blank!
-            val lastIdx = orderedFrames.lastIndex
             return LayerPlaybackState(
                 layerId = layer.id,
                 visible = layer.visible,
@@ -501,8 +508,8 @@ object TimelineEngine {
                 holdDurationFrames = 0,
                 totalLayerTicks = totalLayerTicks,
                 activeFrame = null,
-                previousFrame = if (lastIdx >= 0) orderedFrames[lastIdx] else null,
-                previousFrame2 = if (lastIdx >= 1) orderedFrames[lastIdx - 1] else null,
+                previousFrame = null,
+                previousFrame2 = null,
                 nextFrame = null,
                 activeCelNumber = 0,
                 totalLayerCels = orderedFrames.size,
@@ -527,6 +534,135 @@ object TimelineEngine {
             totalLayerCels = orderedFrames.size,
             hasEndedHold = false
         )
+    }
+
+    /**
+     * Canonical visual signature for [layer] on chronological cel [frameIndex] so repeated/held
+     * frames across e.g. frames 1..24 resolve to the actual previous/next distinct drawing on
+     * that layer rather than treating a held frame as a self-ghost.
+     * Returns null when [layer] has no drawing/shape/pose on [frameIndex].
+     */
+    fun layerFrameSignature(
+        layer: Layer,
+        frame: AnimationFrame,
+        frameIndex: Int
+    ): String? {
+        val frameStrokes = frame.layerDrawings[layer.id].orEmpty()
+        val frameShapes = frame.layerShapes[layer.id].orEmpty()
+        val useSceneBase = frameIndex == 0 && frameStrokes.isEmpty() && frameShapes.isEmpty()
+        val baseStrokes = if (useSceneBase) layer.sceneStrokes else frameStrokes
+        val baseShapes = if (useSceneBase) layer.sceneShapes else frameShapes
+
+        val framePose = frame.layerPoses[layer.id]
+        val poseChanged = framePose != null && framePose != layer.skeletonPose
+        val strokes = if (baseStrokes.isNotEmpty()) baseStrokes else if (poseChanged) layer.sceneStrokes else emptyList()
+        val shapes = if (baseShapes.isNotEmpty()) baseShapes else if (poseChanged) layer.sceneShapes else emptyList()
+        val effectivePose = framePose ?: if (frameIndex == 0 || strokes.isNotEmpty() || shapes.isNotEmpty()) layer.skeletonPose else null
+
+        if (strokes.isEmpty() && shapes.isEmpty() && framePose == null) {
+            return null
+        }
+        return buildString {
+            strokes.forEach { st ->
+                append("S:")
+                append(st.colorHex).append('|')
+                append((st.strokeWidth * 100f).roundToInt()).append('|')
+                append(st.isFilledLoop).append('|').append(st.fillColorHex).append('|')
+                append((st.opacity * 100f).roundToInt()).append(':')
+                st.points.forEach { pt ->
+                    append((pt.x * 100f).roundToInt()).append(',').append((pt.y * 100f).roundToInt()).append(';')
+                }
+                append('/')
+            }
+            shapes.forEach { sh ->
+                append("H:")
+                append(sh.shapeType).append('|')
+                append((sh.x * 100f).roundToInt()).append(',').append((sh.y * 100f).roundToInt()).append(',')
+                append((sh.width * 100f).roundToInt()).append(',').append((sh.height * 100f).roundToInt()).append(',')
+                append((sh.rotationDeg * 100f).roundToInt()).append('|')
+                append(sh.strokeColorHex).append('|').append(sh.filled).append('|').append(sh.fillColorHex).append('/')
+            }
+            effectivePose?.let { pose ->
+                append("P:")
+                pose.joints.entries.sortedBy { it.key }.forEach { (k, pt) ->
+                    append(k).append('=')
+                    append((pt.x * 100f).roundToInt()).append(',').append((pt.y * 100f).roundToInt()).append(';')
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolves previous/previous2/next onion-skin frames strictly for [layer], stepping past
+     * blank gaps or consecutive identical held frames on [layer].
+     */
+    fun resolveLayerOnionFrames(
+        scene: Scene,
+        layer: Layer,
+        activeFrameIndex: Int
+    ): LayerOnionFrames {
+        if (layer.effectiveIsStatic) {
+            return LayerOnionFrames(previousFrame = null, previousFrame2 = null, nextFrame = null)
+        }
+        val orderedFrames = normalizeOrder(scene.frames)
+        if (orderedFrames.isEmpty() || activeFrameIndex !in orderedFrames.indices) {
+            return LayerOnionFrames(previousFrame = null, previousFrame2 = null, nextFrame = null)
+        }
+        val activeSig = layerFrameSignature(layer, orderedFrames[activeFrameIndex], activeFrameIndex)
+
+        var prevIdx1: Int? = null
+        var prevSig1: String? = null
+        for (i in (activeFrameIndex - 1) downTo 0) {
+            val sig = layerFrameSignature(layer, orderedFrames[i], i)
+            if (sig != null && sig != activeSig) {
+                prevIdx1 = i
+                prevSig1 = sig
+                break
+            }
+        }
+
+        var prevIdx2: Int? = null
+        if (prevIdx1 != null) {
+            for (i in (prevIdx1 - 1) downTo 0) {
+                val sig = layerFrameSignature(layer, orderedFrames[i], i)
+                if (sig != null && sig != activeSig && sig != prevSig1) {
+                    prevIdx2 = i
+                    break
+                }
+            }
+        }
+
+        var nextIdx: Int? = null
+        for (i in (activeFrameIndex + 1)..orderedFrames.lastIndex) {
+            val sig = layerFrameSignature(layer, orderedFrames[i], i)
+            if (sig != null && sig != activeSig) {
+                nextIdx = i
+                break
+            }
+        }
+
+        return LayerOnionFrames(
+            previousFrame = prevIdx1?.let { orderedFrames[it] },
+            previousFrame2 = prevIdx2?.let { orderedFrames[it] },
+            nextFrame = nextIdx?.let { orderedFrames[it] }
+        )
+    }
+
+    /**
+     * Determines whether onion-skin ghosts should composite inside [layer]'s slot.
+     * Strictly a paused viewport overlay: disabled during playback, on hidden/ended layers,
+     * on static layers, and scoped to [activeLayerId] by default unless overridden per layer.
+     */
+    fun shouldRenderLayerOnionSkin(
+        layer: Layer,
+        activeLayerId: String?,
+        globalOnionEnabled: Boolean,
+        isPlaying: Boolean = false,
+        layerEval: LayerPlaybackState? = null
+    ): Boolean {
+        if (!globalOnionEnabled || isPlaying) return false
+        if (!layer.visible || layerEval?.visible == false || layerEval?.hasEndedHold == true) return false
+        return layer.effectiveOnionSkinEnabled(activeLayerId)
     }
 
     fun evaluateSceneLayersAtTick(

@@ -100,4 +100,69 @@ class ExampleRobolectricTest {
             ProjectStore.clearAllProjects(app)
         }
     }
+
+    @Test
+    fun `onion skin toggles scope per layer and onion ghosts are excluded from bucket fill`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        kotlinx.coroutines.runBlocking {
+            ProjectStore.clearAllProjects(app)
+        }
+        val sample = SampleProjects.createParkButterflySample()
+        kotlinx.coroutines.runBlocking {
+            ProjectStore(app).saveProject(sample)
+        }
+
+        val vm = StudioViewModel(app)
+        vm.loadProject(sample.id)
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (vm.uiState.value.project == null && System.currentTimeMillis() < deadline) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            Thread.sleep(15)
+        }
+
+        val state0 = vm.uiState.value
+        val activeLayer = state0.selectedLayer!!
+        val otherAnimated = state0.activeScene!!.layers.first { !it.effectiveIsStatic && it.id != activeLayer.id }
+        val bgLayer = state0.activeScene!!.layers.first { it.effectiveIsStatic }
+
+        // Default is active-layer-only
+        assertTrue(activeLayer.effectiveOnionSkinEnabled(activeLayer.id))
+        assertFalse(otherAnimated.effectiveOnionSkinEnabled(activeLayer.id))
+        assertFalse(bgLayer.effectiveOnionSkinEnabled(activeLayer.id))
+
+        // Toggle active layer off -> back on; pin other animated layer on -> reset all
+        vm.toggleLayerOnionSkin(activeLayer.id)
+        assertEquals(false, vm.uiState.value.activeScene!!.layers.find { it.id == activeLayer.id }?.onionSkinEnabled)
+        vm.toggleLayerOnionSkin(otherAnimated.id)
+        assertEquals(true, vm.uiState.value.activeScene!!.layers.find { it.id == otherAnimated.id }?.onionSkinEnabled)
+        vm.resetOnionSkinToActiveLayerOnly()
+        assertTrue(vm.uiState.value.activeScene!!.layers.all { it.onionSkinEnabled == null })
+
+        // Bucket fill must NOT hit onion-skin ghost loops from Frame 1 when current Frame 2 is blank
+        vm.selectLayer(otherAnimated.id)
+        vm.setTool(DrawingTool.PEN)
+        vm.addCompletedStroke(
+            listOf(
+                StrokePoint(200f, 200f, 1f, 200f / 1080f, 200f / 1920f),
+                StrokePoint(400f, 200f, 1f, 400f / 1080f, 200f / 1920f),
+                StrokePoint(400f, 400f, 1f, 400f / 1080f, 400f / 1920f),
+                StrokePoint(200f, 400f, 1f, 200f / 1080f, 400f / 1920f),
+                StrokePoint(204f, 204f, 1f, 204f / 1080f, 204f / 1920f)
+            )
+        )
+        // Advance to a newly added blank Frame 2 (Frame 1 is now only an onion-skin ghost!)
+        vm.addBlankFrameAfterSelected()
+        vm.setBrushColor("#2EC49A")
+        vm.setTool(DrawingTool.FILL)
+        vm.handleFillTap(300f, 300f)
+
+        // Frame 2 remains empty & Frame 1 loop remains unfilled
+        val curFrames = vm.uiState.value.activeScene!!.orderedFrames()
+        assertTrue(curFrames[1].layerDrawings[otherAnimated.id].isNullOrEmpty())
+        assertFalse(curFrames[0].layerDrawings[otherAnimated.id].orEmpty().any { it.isFilledLoop })
+
+        kotlinx.coroutines.runBlocking {
+            ProjectStore.clearAllProjects(app)
+        }
+    }
 }

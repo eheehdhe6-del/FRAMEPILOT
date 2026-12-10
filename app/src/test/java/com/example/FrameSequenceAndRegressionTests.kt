@@ -434,4 +434,127 @@ class FrameSequenceAndRegressionTests {
         assertFalse(svg.contains("""id="layer-disabled""""))
         assertTrue(svg.contains("""id="layer-9""""))
     }
+
+    @Test
+    fun `test 12 onion skin scopes to active layer only respects 1-to-24 holds and excludes static or playing layers`() {
+        val bgLayer = Layer(
+            id = "bg-layer",
+            name = "Park Backdrop",
+            category = LayerCategory.BACKGROUND,
+            orderIndex = 0,
+            isStatic = true,
+            sceneStrokes = listOf(
+                DrawingStroke(id = "bg-s", layerId = "bg-layer", points = listOf(StrokePoint(0f, 1500f), StrokePoint(1080f, 1500f)))
+            )
+        )
+        val charLayer = Layer(
+            id = "char-layer",
+            name = "Hero",
+            category = LayerCategory.CHARACTER,
+            orderIndex = 1,
+            isStatic = false
+        )
+        val propLayer = Layer(
+            id = "prop-layer",
+            name = "Prop Butterfly",
+            category = LayerCategory.PROPS,
+            orderIndex = 2,
+            isStatic = false
+        )
+
+        // Character holds Drawing 1 across frames 1..24, then switches to Drawing 2 on frame 25.
+        val drawing1 = DrawingStroke(
+            id = "char-d1",
+            layerId = charLayer.id,
+            points = listOf(StrokePoint(300f, 500f), StrokePoint(300f, 800f))
+        )
+        val drawing2 = DrawingStroke(
+            id = "char-d2",
+            layerId = charLayer.id,
+            points = listOf(StrokePoint(500f, 500f), StrokePoint(520f, 820f))
+        )
+        val repeatedFrames = (0 until 24).map { idx ->
+            val propStroke = DrawingStroke(
+                id = "prop-f-$idx",
+                layerId = propLayer.id,
+                points = listOf(StrokePoint(100f + idx * 10f, 300f), StrokePoint(140f + idx * 10f, 320f))
+            )
+            AnimationFrame(
+                id = "f-${idx + 1}",
+                orderIndex = idx,
+                exposureFrames = 1,
+                layerDrawings = mapOf(
+                    charLayer.id to listOf(drawing1.copy(id = "char-d1-copy-$idx")),
+                    propLayer.id to listOf(propStroke)
+                )
+            )
+        } + AnimationFrame(
+            id = "f-25",
+            orderIndex = 24,
+            exposureFrames = 1,
+            layerDrawings = mapOf(
+                charLayer.id to listOf(drawing2)
+            )
+        )
+
+        val scene = Scene(
+            id = "onion-hold-scene",
+            layers = listOf(bgLayer, charLayer, propLayer),
+            frames = repeatedFrames
+        )
+
+        // 1. Default scoping: activeLayerId == charLayer -> ONLY charLayer renders onion skin (not bg, not prop)
+        assertTrue(TimelineEngine.shouldRenderLayerOnionSkin(charLayer, activeLayerId = charLayer.id, globalOnionEnabled = true, isPlaying = false))
+        assertFalse(TimelineEngine.shouldRenderLayerOnionSkin(propLayer, activeLayerId = charLayer.id, globalOnionEnabled = true, isPlaying = false))
+        assertFalse(TimelineEngine.shouldRenderLayerOnionSkin(bgLayer, activeLayerId = charLayer.id, globalOnionEnabled = true, isPlaying = false))
+
+        // Disabled during playback, global toggle off, or hidden layer
+        assertFalse(TimelineEngine.shouldRenderLayerOnionSkin(charLayer, activeLayerId = charLayer.id, globalOnionEnabled = true, isPlaying = true))
+        assertFalse(TimelineEngine.shouldRenderLayerOnionSkin(charLayer, activeLayerId = charLayer.id, globalOnionEnabled = false, isPlaying = false))
+        assertFalse(TimelineEngine.shouldRenderLayerOnionSkin(charLayer.copy(visible = false), activeLayerId = charLayer.id, globalOnionEnabled = true, isPlaying = false))
+
+        // Explicit per-layer override: pinning prop ON shows prop alongside active char; turning char OFF hides char
+        val pinnedProp = propLayer.copy(onionSkinEnabled = true)
+        val mutedChar = charLayer.copy(onionSkinEnabled = false)
+        assertTrue(TimelineEngine.shouldRenderLayerOnionSkin(pinnedProp, activeLayerId = charLayer.id, globalOnionEnabled = true))
+        assertFalse(TimelineEngine.shouldRenderLayerOnionSkin(mutedChar, activeLayerId = charLayer.id, globalOnionEnabled = true))
+        assertFalse(TimelineEngine.shouldRenderLayerOnionSkin(bgLayer.copy(onionSkinEnabled = true), activeLayerId = charLayer.id, globalOnionEnabled = true))
+
+        // 2. Holding Drawing 1 across frames 1..24: frame 2 must NOT treat frame 1 as a ghost; next ghost steps to f-25!
+        val onionAtF2 = TimelineEngine.resolveLayerOnionFrames(scene, charLayer, activeFrameIndex = 1)
+        assertNull(onionAtF2.previousFrame)
+        assertNull(onionAtF2.previousFrame2)
+        assertEquals("f-25", onionAtF2.nextFrame?.id)
+
+        // At frame 25 (index 24), previous distinct drawing is the last frame of the hold (or f-24), previous2 is null (not f-23!)
+        val onionAtF25 = TimelineEngine.resolveLayerOnionFrames(scene, charLayer, activeFrameIndex = 24)
+        assertEquals("f-24", onionAtF25.previousFrame?.id)
+        assertNull(onionAtF25.previousFrame2)
+        assertNull(onionAtF25.nextFrame)
+
+        // 3. Explicit per-layer exposure hold (24f on f-1, f-2 has Drawing 2 at tick 25):
+        val holdScene = Scene(
+            id = "exposure-hold-scene",
+            layers = listOf(bgLayer, charLayer, propLayer),
+            frames = listOf(
+                AnimationFrame(
+                    id = "hf-1",
+                    orderIndex = 0,
+                    exposureFrames = 1,
+                    layerExposures = mapOf(charLayer.id to 24, propLayer.id to 1),
+                    layerDrawings = mapOf(charLayer.id to listOf(drawing1))
+                ),
+                AnimationFrame(
+                    id = "hf-2",
+                    orderIndex = 1,
+                    exposureFrames = 1,
+                    layerDrawings = mapOf(charLayer.id to listOf(drawing2))
+                )
+            )
+        )
+        val atTick2 = TimelineEngine.evaluateLayerAtTick(holdScene, charLayer, globalTick = 2)
+        assertEquals("hf-1", atTick2.activeFrame?.id)
+        assertNull(atTick2.previousFrame)
+        assertEquals("hf-2", atTick2.nextFrame?.id)
+    }
 }

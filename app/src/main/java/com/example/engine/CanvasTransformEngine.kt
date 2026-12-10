@@ -3,12 +3,16 @@ package com.example.engine
 import com.example.domain.model.DrawingStroke
 import com.example.domain.model.SceneShape
 import com.example.domain.model.SceneText
+import com.example.domain.model.ShapeType
 import com.example.domain.model.StrokePoint
 import java.util.UUID
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 data class CanvasViewportState(
     val scale: Float = 1f,
@@ -238,5 +242,82 @@ object CanvasTransformEngine {
             j = i
         }
         return inside
+    }
+
+    /**
+     * Strict interior hit test for Bucket Fill: only closed shapes (RECTANGLE, ELLIPSE, POLYGON)
+     * match, respecting rotation, with no large exterior padding. Open LINE and ARROW shapes return false.
+     */
+    fun hitTestClosedShapeInterior(shape: SceneShape, docX: Float, docY: Float): Boolean {
+        if (shape.shapeType == ShapeType.LINE || shape.shapeType == ShapeType.ARROW) {
+            return false
+        }
+        val hw = (abs(shape.width) / 2f).coerceAtLeast(1f)
+        val hh = (abs(shape.height) / 2f).coerceAtLeast(1f)
+        val cx = shape.x + shape.width / 2f
+        val cy = shape.y + shape.height / 2f
+        val (lx, ly) = if (abs(shape.rotationDeg) > 0.01f) {
+            val rad = -Math.toRadians(shape.rotationDeg.toDouble())
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            val dx = docX - cx
+            val dy = docY - cy
+            (dx * cosA - dy * sinA) to (dx * sinA + dy * cosA)
+        } else {
+            (docX - cx) to (docY - cy)
+        }
+        return when (shape.shapeType) {
+            ShapeType.RECTANGLE -> abs(lx) <= hw && abs(ly) <= hh
+            ShapeType.ELLIPSE -> {
+                val nx = lx / hw
+                val ny = ly / hh
+                (nx * nx + ny * ny) <= 1.0f
+            }
+            ShapeType.POLYGON -> {
+                val corners = (0 until 5).map { i ->
+                    val a = (i.toFloat() / 5f) * 2f * PI.toFloat() - PI.toFloat() / 2f
+                    (cos(a) * hw) to (sin(a) * hh)
+                }
+                pointInPolygon(lx, ly, corners)
+            }
+            ShapeType.LINE, ShapeType.ARROW -> false
+        }
+    }
+
+    /**
+     * Returns true when a drawn stroke forms a closed fillable loop (or is already marked as filled).
+     */
+    fun isClosedStrokeLoop(stroke: DrawingStroke): Boolean {
+        val pts = stroke.points
+        if (pts.size < 4) return false
+        if (stroke.isFilledLoop) return true
+
+        val minX = pts.minOf { it.x }
+        val maxX = pts.maxOf { it.x }
+        val minY = pts.minOf { it.y }
+        val maxY = pts.maxOf { it.y }
+        val diag = hypot(maxX - minX, maxY - minY)
+        if (diag < 16f) return false
+
+        var pathLen = 0f
+        for (i in 1 until pts.size) {
+            pathLen += hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+        }
+        val first = pts.first()
+        val last = pts.last()
+        val endToEnd = hypot(last.x - first.x, last.y - first.y)
+        val closeThreshold = max(64f, diag * 0.28f)
+        return pathLen >= diag * 1.8f && endToEnd <= closeThreshold
+    }
+
+    fun computeStrokePolygonArea(points: List<StrokePoint>): Float {
+        if (points.size < 3) return Float.MAX_VALUE
+        var sum = 0.0
+        for (i in points.indices) {
+            val a = points[i]
+            val b = points[(i + 1) % points.size]
+            sum += (a.x.toDouble() * b.y.toDouble() - b.x.toDouble() * a.y.toDouble())
+        }
+        return abs(sum * 0.5).toFloat().coerceAtLeast(1f)
     }
 }

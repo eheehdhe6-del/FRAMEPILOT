@@ -875,5 +875,88 @@ class CanvasMotionAndExportTests {
         assertEquals(1754, reimported.canvasHeight)
         assertEquals(updatedPoster.creativeBrief, reimported.creativeBrief)
     }
+
+    @Test
+    fun `bucket fill hit testing strictly fills closed shapes and closed drawn loops only without flooding empty canvas`() {
+        val rect = SceneShape(
+            id = "rect-1",
+            layerId = "l1",
+            shapeType = ShapeType.RECTANGLE,
+            x = 200f,
+            y = 300f,
+            width = 200f,
+            height = 120f
+        )
+        assertTrue(CanvasTransformEngine.hitTestClosedShapeInterior(rect, 300f, 360f))
+        assertFalse(CanvasTransformEngine.hitTestClosedShapeInterior(rect, 190f, 360f))
+
+        val ellipse = SceneShape(
+            id = "oval-1",
+            layerId = "l1",
+            shapeType = ShapeType.ELLIPSE,
+            x = 500f,
+            y = 500f,
+            width = 200f,
+            height = 200f
+        )
+        assertTrue(CanvasTransformEngine.hitTestClosedShapeInterior(ellipse, 600f, 600f))
+        // Corner of ellipse bounding box (505, 505) is outside the ellipse interior
+        assertFalse(CanvasTransformEngine.hitTestClosedShapeInterior(ellipse, 505f, 505f))
+
+        val openLine = SceneShape(
+            id = "line-1",
+            layerId = "l1",
+            shapeType = ShapeType.LINE,
+            x = 100f,
+            y = 100f,
+            width = 300f,
+            height = 0f
+        )
+        assertFalse(CanvasTransformEngine.hitTestClosedShapeInterior(openLine, 250f, 100f))
+
+        // Closed drawn square stroke vs open C-arc stroke
+        val closedSquare = DrawingStroke(
+            id = "loop-1",
+            layerId = "l1",
+            points = listOf(
+                StrokePoint(100f, 100f),
+                StrokePoint(300f, 100f),
+                StrokePoint(300f, 300f),
+                StrokePoint(100f, 300f),
+                StrokePoint(104f, 105f)
+            )
+        )
+        assertTrue(CanvasTransformEngine.isClosedStrokeLoop(closedSquare))
+        assertTrue(CanvasTransformEngine.pointInPolygon(200f, 200f, closedSquare.points.map { it.x to it.y }))
+
+        val openArc = DrawingStroke(
+            id = "arc-open",
+            layerId = "l1",
+            points = listOf(
+                StrokePoint(100f, 500f),
+                StrokePoint(300f, 450f),
+                StrokePoint(450f, 650f),
+                StrokePoint(300f, 800f)
+            )
+        )
+        assertFalse(CanvasTransformEngine.isClosedStrokeLoop(openArc))
+    }
+
+    @Test
+    fun `exported OpenCode prompt includes plain-english quick-read summary and percentages for weak AI models`() {
+        val sample = SampleProjects.createParkButterflySample()
+        val pkg = PackageExporter.generatePackage(sample)
+        val prompt = pkg.files.getValue("OPENCODE-PROMPT.md")
+        val startHere = pkg.files.getValue("START-HERE.md")
+        val spatial = pkg.files.getValue("sketches/spatial-map.md")
+
+        assertTrue(prompt.contains("Simple AI Quick-Read Summary (Easy Read for Any Model)"))
+        assertTrue(prompt.contains("Objects in Scene (listed Back-to-Front"))
+        assertTrue(prompt.contains("% across,"))
+        assertTrue(prompt.contains("Easy 4-Step Checklist"))
+        assertTrue(startHere.contains("Quick 4-Step Guide (Works for Any AI Model)"))
+        assertTrue(spatial.contains("Simple AI Quick-Read Summary (Easy Read for Any Model)"))
+        assertTrue(spatial.contains("1080×1920 px"))
+    }
 }
 

@@ -111,6 +111,22 @@ object SpatialMapGenerator {
 
         sb.appendLine("# ${if (project.isStaticGraphic) "Static Layout & Spatial Coordinate Map" else "Spatial Coordinate Map"} — ${scene.name}")
         sb.appendLine()
+        val firstFrame = TimelineEngine.normalizeOrder(scene.frames).firstOrNull()
+        val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
+        val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
+
+        sb.append(
+            buildPlainEnglishSceneSummary(
+                project = project,
+                scene = scene,
+                firstFrame = firstFrame,
+                activePosesByLayer = activePosesByLayer,
+                sketchAsDirectionOnly = sketchAsDirectionOnly,
+                externalStyleGuideNote = externalStyleGuideNote
+            )
+        )
+        sb.appendLine()
+
         sb.appendLine("- **Project**: ${project.name} (`${project.id}`)")
         if (project.isStaticGraphic) {
             sb.appendLine("- **Deliverable Type**: **STATIC GRAPHIC / LAYOUT DESIGN DIRECTION (Single-frame — NOT a video, reel, or animation)**")
@@ -159,9 +175,6 @@ object SpatialMapGenerator {
         sb.appendLine()
 
         // True 2D Visual ASCII Render (rasterized strokes, shapes, poses, text)
-        val firstFrame = TimelineEngine.normalizeOrder(scene.frames).firstOrNull()
-        val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
-        val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
         sb.appendLine("## 2. 2D Visual Canvas Render (Text-Only AI Sight)")
         sb.appendLine("> Rasterized directly from visible strokes, shapes, 2D stickman skeletons, and text positions so non-vision AI models can see the exact visual layout and silhouettes.")
         sb.appendLine()
@@ -256,10 +269,13 @@ object SpatialMapGenerator {
             sb.appendLine("- **Element Groups (${layer.groups.size})**: " + layer.groups.joinToString(", ") { "${it.name} (`${it.id}`)" })
         }
 
-        val bbox = computeLayerBounds(layer, w, h, effectivePoses)
+        val firstSceneFrame = scene?.orderedFrames()?.firstOrNull()
+        val bbox = computeLayerBounds(layer, w, h, effectivePoses, firstSceneFrame)
         if (bbox != null) {
             val region = describeRegion(bbox.centerX, bbox.centerY, w, h)
-            sb.appendLine("- **Exact Bounding Box**: x=[${fmt(bbox.minX)}..${fmt(bbox.maxX)}] (norm ${fmt(bbox.minX / w)}..${fmt(bbox.maxX / w)}), y=[${fmt(bbox.minY)}..${fmt(bbox.maxY)}] (norm ${fmt(bbox.minY / h)}..${fmt(bbox.maxY / h)}), size=(${fmt(bbox.maxX - bbox.minX)}×${fmt(bbox.maxY - bbox.minY)}px), center=(${fmt(bbox.centerX)}, ${fmt(bbox.centerY)}), region=$region")
+            val pctPos = describePercentCoords(bbox.centerX, bbox.centerY, w, h)
+            sb.appendLine("- **Where & Size**: $region ($pctPos), size=(${fmt(bbox.maxX - bbox.minX)}×${fmt(bbox.maxY - bbox.minY)}px)")
+            sb.appendLine("- **Exact Bounding Box**: x=[${fmt(bbox.minX)}..${fmt(bbox.maxX)}] (norm ${fmt(bbox.minX / w)}..${fmt(bbox.maxX / w)}), y=[${fmt(bbox.minY)}..${fmt(bbox.maxY)}] (norm ${fmt(bbox.minY / h)}..${fmt(bbox.maxY / h)}), center=(${fmt(bbox.centerX)}, ${fmt(bbox.centerY)})")
         }
 
         if (layer.sceneShapes.isNotEmpty()) {
@@ -307,10 +323,11 @@ object SpatialMapGenerator {
         val cx = shape.x + shape.width / 2f
         val cy = shape.y + shape.height / 2f
         val region = describeRegion(cx, cy, w, h)
+        val pctPos = describePercentCoords(cx, cy, w, h)
         val fillStr = if (shape.filled && !shape.fillColorHex.isNullOrBlank()) shape.fillColorHex else "none"
         val groupStr = shape.groupId?.let { gid -> " group=\"${groupNames[gid] ?: gid}\"" }.orEmpty()
         val rigStr = shape.rigAttachment?.let { att -> " rigBone=`${RigEngine.displayBoneLabel(att)}`" }.orEmpty()
-        return "`${shape.id}` **${shape.shapeType.name}**: region=$region, pos=(${fmt(shape.x)}, ${fmt(shape.y)}), size=(${fmt(shape.width)}×${fmt(shape.height)}px), center=(${fmt(cx)}, ${fmt(cy)}) norm=(${fmt(cx / w)}, ${fmt(cy / h)}), rot=${fmt(shape.rotationDeg)}°, stroke=`${shape.strokeColorHex}` width=${fmt(shape.strokeWidth)}, fill=`$fillStr`, opacity=${fmt(shape.opacity)}$groupStr$rigStr, label=$label"
+        return "`${shape.id}` **${shape.shapeType.name}**: where=$region ($pctPos), pos=(${fmt(shape.x)}, ${fmt(shape.y)}), size=(${fmt(shape.width)}×${fmt(shape.height)}px), center=(${fmt(cx)}, ${fmt(cy)}) norm=(${fmt(cx / w)}, ${fmt(cy / h)}), rot=${fmt(shape.rotationDeg)}°, stroke=`${shape.strokeColorHex}` width=${fmt(shape.strokeWidth)}, fill=`$fillStr`, opacity=${fmt(shape.opacity)}$groupStr$rigStr, label=$label"
     }
 
     fun summarizeText(
@@ -320,9 +337,10 @@ object SpatialMapGenerator {
         groupNames: Map<String, String> = emptyMap()
     ): String {
         val region = describeRegion(text.x, text.y, w, h)
+        val pctPos = describePercentCoords(text.x, text.y, w, h)
         val groupStr = text.groupId?.let { gid -> " group=\"${groupNames[gid] ?: gid}\"" }.orEmpty()
         val rigStr = text.rigAttachment?.let { att -> " rigBone=`${RigEngine.displayBoneLabel(att)}`" }.orEmpty()
-        return "`${text.id}` **\"${text.text}\"**: region=$region, pos=(${fmt(text.x)}, ${fmt(text.y)}) norm=(${fmt(text.x / w)}, ${fmt(text.y / h)}), size=${fmt(text.fontSizeSp)}sp, rot=${fmt(text.rotationDeg)}°, color=`${text.colorHex}`, opacity=${fmt(text.opacity)}, anim=${text.animationStyle.name}$groupStr$rigStr, label=${text.semantic.displayLabel("unlabelled")}"
+        return "`${text.id}` **\"${text.text}\"**: where=$region ($pctPos), pos=(${fmt(text.x)}, ${fmt(text.y)}) norm=(${fmt(text.x / w)}, ${fmt(text.y / h)}), size=${fmt(text.fontSizeSp)}sp, rot=${fmt(text.rotationDeg)}°, color=`${text.colorHex}`, opacity=${fmt(text.opacity)}, anim=${text.animationStyle.name}$groupStr$rigStr, label=${text.semantic.displayLabel("unlabelled")}"
     }
 
     fun summarizeStroke(
@@ -344,6 +362,7 @@ object SpatialMapGenerator {
         val cx = (minX + maxX) / 2f
         val cy = (minY + maxY) / 2f
         val region = describeRegion(cx, cy, w, h)
+        val pctPos = describePercentCoords(cx, cy, w, h)
         val pathLen = computePathLength(pts)
         val simplified = simplifyPolyline(pts, maxTracePoints)
         val shapeDesc = classifyStrokeShape(pts, simplified, stroke.isFilledLoop)
@@ -353,7 +372,7 @@ object SpatialMapGenerator {
         val traceStr = simplified.joinToString(" -> ") { p ->
             "(${fmt(p.x)},${fmt(p.y)} | n:${fmt(p.x / w)},${fmt(p.y / h)})"
         }
-        return "`${stroke.id}` [${stroke.tool.name}] shape=\"$shapeDesc\" region=$region color=`${stroke.colorHex}`$fillInfo width=${fmt(stroke.strokeWidth)} opacity=${fmt(stroke.opacity)} len=${fmt(pathLen)}px span=${fmt(spanW)}×${fmt(spanH)}px bbox=[${fmt(minX)}..${fmt(maxX)}, ${fmt(minY)}..${fmt(maxY)}] norm=[${fmt(minX / w)}..${fmt(maxX / w)}, ${fmt(minY / h)}..${fmt(maxY / h)}]$groupStr$rigStr trace(${pts.size}pts->${simplified.size}kpts)=$traceStr label=$label"
+        return "`${stroke.id}` [${stroke.tool.name}] shape=\"$shapeDesc\" where=$region ($pctPos) color=`${stroke.colorHex}`$fillInfo width=${fmt(stroke.strokeWidth)} opacity=${fmt(stroke.opacity)} len=${fmt(pathLen)}px span=${fmt(spanW)}×${fmt(spanH)}px bbox=[${fmt(minX)}..${fmt(maxX)}, ${fmt(minY)}..${fmt(maxY)}] norm=[${fmt(minX / w)}..${fmt(maxX / w)}, ${fmt(minY / h)}..${fmt(maxY / h)}]$groupStr$rigStr trace(${pts.size}pts->${simplified.size}kpts)=$traceStr label=$label"
     }
 
     private fun computePathLength(pts: List<StrokePoint>): Float {
@@ -561,20 +580,108 @@ object SpatialMapGenerator {
         val centerY: Float get() = (minY + maxY) / 2f
     }
 
+    fun describePercentCoords(x: Float, y: Float, w: Int, h: Int): String {
+        val px = ((x / w.coerceAtLeast(1)) * 100f).roundToInt().coerceIn(0, 100)
+        val py = ((y / h.coerceAtLeast(1)) * 100f).roundToInt().coerceIn(0, 100)
+        return "$px% across, $py% down"
+    }
+
+    fun buildPlainEnglishSceneSummary(
+        project: FramePilotProject,
+        scene: Scene,
+        firstFrame: AnimationFrame?,
+        activePosesByLayer: Map<String, SkeletonPose>,
+        sketchAsDirectionOnly: Boolean,
+        externalStyleGuideNote: String = ""
+    ): String = buildString {
+        val w = project.canvasWidth
+        val h = project.canvasHeight
+        appendLine("## Simple AI Quick-Read Summary (Easy Read for Any Model)")
+        if (project.isStaticGraphic) {
+            appendLine("- **Goal**: Build **1 single static image / layout** (NOT a video or animation) sized **${w}×${h} px** (${project.aspectRatioLabel}).")
+        } else {
+            val durSec = String.format(Locale.US, "%.1f", scene.effectiveDurationMs(project.fps) / 1000f)
+            appendLine("- **Goal**: Build Scene #${scene.orderIndex + 1} (`${scene.name}`), a **${durSec}s animation** (${project.fps} FPS) sized **${w}×${h} px** (${project.aspectRatioLabel}).")
+        }
+        if (project.creativeBrief.isNotBlank()) {
+            appendLine("- **What this shows**: ${project.creativeBrief}")
+        }
+        val bgSummary = scene.background.environmentDescription.ifBlank {
+            "${scene.background.type.label} colored ${scene.background.primaryColorHex}"
+        }
+        appendLine("- **Background**: $bgSummary (base color `${scene.background.primaryColorHex}`${if (!scene.background.imageUri.isNullOrBlank()) ", imported image: `${scene.background.imageUri}`" else ""}).")
+        appendLine(
+            "- **How to draw it**: " + if (sketchAsDirectionOnly) {
+                val styleExtra = externalStyleGuideNote.trim().takeIf { it.isNotBlank() }?.let { " Style guide: $it" } ?: ""
+                "The sketches below are a **layout & pose guide only** — render polished final artwork, NOT rough stick figures or messy lines.$styleExtra"
+            } else {
+                "Keep the exact hand-drawn look, strokes, and colors described below."
+            }
+        )
+        val visibleLayers = scene.orderedLayers().filter { it.visible }
+        if (visibleLayers.isNotEmpty()) {
+            appendLine("- **Objects in Scene (listed Back-to-Front so you know what covers what)**:")
+            visibleLayers.forEachIndexed { idx, layer ->
+                val bounds = computeLayerBounds(layer, w, h, activePosesByLayer, firstFrame)
+                val whereText = if (bounds != null) {
+                    val region = describeRegion(bounds.centerX, bounds.centerY, w, h)
+                    val pct = describePercentCoords(bounds.centerX, bounds.centerY, w, h)
+                    val bw = (bounds.maxX - bounds.minX).roundToInt()
+                    val bh = (bounds.maxY - bounds.minY).roundToInt()
+                    "at **$region** ($pct, size ~${bw}×${bh}px)"
+                } else {
+                    layer.semantic.whereLocated.ifBlank { "on canvas" }
+                }
+                val shapes = layer.sceneShapes + firstFrame?.layerShapes?.get(layer.id).orEmpty()
+                val strokes = layer.sceneStrokes + firstFrame?.layerDrawings?.get(layer.id).orEmpty()
+                val parts = buildList {
+                    if (shapes.isNotEmpty()) add("${shapes.size} shape(s)")
+                    if (strokes.isNotEmpty()) add("${strokes.size} drawn line(s)")
+                    if (layer.sceneTexts.isNotEmpty()) {
+                        add("text " + layer.sceneTexts.joinToString(", ") { "\"${it.text}\"" })
+                    }
+                    if ((activePosesByLayer[layer.id] ?: layer.skeletonPose) != null) add("2D character pose")
+                }.joinToString(", ").ifBlank { "FX / empty holder" }
+
+                val roleOrAction = layer.semantic.whatIsItDoing.ifBlank { layer.semantic.howShouldItMove }
+                val tracksForLayer = scene.motionTracks.filter { it.targetId == layer.id }
+                val motionNote = when {
+                    project.isStaticGraphic -> "Static (does not move)"
+                    tracksForLayer.isNotEmpty() -> tracksForLayer.joinToString("; ") { "${it.actionType.label}: ${it.description.ifBlank { it.name }}" }
+                    roleOrAction.isNotBlank() -> roleOrAction
+                    layer.effectiveIsStatic -> "Holds still"
+                    else -> "Frame-by-frame animation"
+                }
+                val whatText = layer.semantic.displayLabel("unlabelled")
+                appendLine("  ${idx + 1}. **${layer.name}** (${layer.category.label}): $whatText — $whereText. Contains: $parts. Motion/Role: $motionNote.")
+            }
+        }
+        appendLine("- **Easy 4-Step Checklist**:")
+        appendLine("  1. Create a `${w}×${h}px` canvas (`0%, 0%` = top-left) with the background above.")
+        appendLine("  2. Draw/place items 1..${visibleLayers.size.coerceAtLeast(1)} in order from back to front using the `% across / % down` places above (exact coordinates are in Section 3).")
+        if (project.isStaticGraphic) {
+            appendLine("  3. Output ONE single static image or layout — do NOT create video frames or animation loops.")
+        } else {
+            appendLine("  3. Apply the movements, frame timings, and camera zoom/pan listed below.")
+        }
+        appendLine("  4. Do not guess or invent extra things for items marked `unlabelled` — draw their exact shapes/lines as written.")
+    }
+
     fun computeLayerBounds(
         layer: Layer,
         canvasW: Int,
         canvasH: Int,
-        activePosesByLayer: Map<String, SkeletonPose> = emptyMap()
+        activePosesByLayer: Map<String, SkeletonPose> = emptyMap(),
+        activeFrame: AnimationFrame? = null
     ): LayerBounds? {
         val xs = mutableListOf<Float>()
         val ys = mutableListOf<Float>()
-        layer.sceneStrokes.forEach { st ->
+        (layer.sceneStrokes + activeFrame?.layerDrawings?.get(layer.id).orEmpty()).forEach { st ->
             val targetPose = RigEngine.resolveTargetPose(st.rigAttachment, layer.id, activePosesByLayer)
             val def = RigEngine.deformStroke(st, targetPose, canvasW, canvasH)
             def.points.forEach { pt -> xs.add(pt.x); ys.add(pt.y) }
         }
-        layer.sceneShapes.forEach { sh ->
+        (layer.sceneShapes + activeFrame?.layerShapes?.get(layer.id).orEmpty()).forEach { sh ->
             val targetPose = RigEngine.resolveTargetPose(sh.rigAttachment, layer.id, activePosesByLayer)
             val def = RigEngine.deformShape(sh, targetPose)
             xs.add(def.x); xs.add(def.x + def.width)

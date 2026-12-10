@@ -253,7 +253,8 @@ fun DrawScope.renderSceneDocument(
     scene.orderedLayers().forEach { layer ->
         val eval = layerPlaybackStates[layer.id]
         if (!layer.visible || eval?.visible == false || eval?.hasEndedHold == true) return@forEach
-        val b = SpatialMapGenerator.computeLayerBounds(layer, project.canvasWidth, project.canvasHeight, activePosesByLayer)
+        val layerFrame = eval?.activeFrame ?: activeFrame
+        val b = SpatialMapGenerator.computeLayerBounds(layer, project.canvasWidth, project.canvasHeight, activePosesByLayer, layerFrame)
         if (b != null) layerCenters[layer.id] = b.centerX to b.centerY
     }
 

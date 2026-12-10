@@ -122,9 +122,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun loadSampleGraduationReel(onReady: (String) -> Unit) {
+    fun loadSampleButterflyReel(onReady: (String) -> Unit) {
         viewModelScope.launch {
-            val sample = SampleProjects.createAfterGraduationReelSample()
+            val sample = SampleProjects.createParkButterflySample()
             store.saveProject(sample)
             refresh()
             onReady(sample.id)

@@ -218,6 +218,12 @@ object SampleProjects {
             semanticLabel = "Stickman standing legs"
         )
 
+        val stickArmsFrame2 = stickArms.copy(
+            id = "stroke-stickman-arms-f2",
+            points = listOf(pt(420f, 1110f), pt(540f, 1060f), pt(680f, 955f)),
+            semanticLabel = "Stickman raised waving arms (wave up)"
+        )
+
         val charLayer = Layer(
             id = charLayerId,
             name = "Stickman Hero",
@@ -233,8 +239,6 @@ object SampleProjects {
                 howShouldItMove = "Gentle bounce and wave while looking up",
                 whatShouldHappenNext = "Watches the butterfly complete an orbit"
             ),
-            sceneStrokes = listOf(stickBody, stickArms, stickLegs),
-            sceneShapes = listOf(headCircle),
             skeletonPose = SkeletonPose(
                 name = "Friendly Wave",
                 note = "Right hand raised toward orbiting butterfly",
@@ -260,6 +264,16 @@ object SampleProjects {
             strokeColorHex = "#FF6B5B", fillColorHex = "#FFD15C", filled = true,
             semantic = SemanticInfo(whatIsIt = "Butterfly right wing")
         )
+        val leftWingDown = leftWing.copy(
+            id = "shape-butterfly-left-f2",
+            rotationDeg = -42f,
+            y = 772f
+        )
+        val rightWingDown = rightWing.copy(
+            id = "shape-butterfly-right-f2",
+            rotationDeg = 42f,
+            y = 772f
+        )
         val butterflyLayer = Layer(
             id = butterflyLayerId,
             name = "Coral Butterfly",
@@ -271,8 +285,7 @@ object SampleProjects {
                 whatIsItDoing = "Orbiting clockwise around the stickman",
                 whereLocated = "Upper-right near stickman head",
                 howShouldItMove = "Smooth clockwise orbit around Stickman Hero"
-            ),
-            sceneShapes = listOf(leftWing, rightWing)
+            )
         )
 
         val morphSeedShape = SceneShape(
@@ -292,6 +305,7 @@ object SampleProjects {
             name = "Morphing Orb",
             category = LayerCategory.PROPS,
             orderIndex = 3,
+            isStatic = true,
             semantic = SemanticInfo(
                 whatIsIt = "Circle-to-square morphing shape",
                 whatIsItDoing = "Morphs smoothly from blue ball into coral box"
@@ -304,6 +318,7 @@ object SampleProjects {
             name = "Opening Title",
             category = LayerCategory.TEXT,
             orderIndex = 4,
+            isStatic = true,
             semantic = SemanticInfo(
                 whatIsIt = "Opening Reel title caption",
                 whatIsItDoing = "Bounces in at top safe-area"
@@ -328,6 +343,7 @@ object SampleProjects {
             name = "Sparkle Burst",
             category = LayerCategory.EFFECTS,
             orderIndex = 5,
+            isStatic = true,
             semantic = SemanticInfo(
                 whatIsIt = "Golden sparkle particles",
                 whatIsItDoing = "Burst gently behind the butterfly trail"
@@ -359,14 +375,32 @@ object SampleProjects {
             orderIndex = 0,
             exposureFrames = 4,
             note = "Butterfly wings up, stickman smiles",
-            layerDrawings = mapOf(butterflyLayerId to listOf(wingArc1))
+            layerShapes = mapOf(
+                charLayerId to listOf(headCircle),
+                butterflyLayerId to listOf(leftWing, rightWing)
+            ),
+            layerDrawings = mapOf(
+                charLayerId to listOf(stickBody, stickArms, stickLegs),
+                butterflyLayerId to listOf(wingArc1)
+            )
         )
         val frame2 = AnimationFrame(
             id = "sample-frame-2",
             orderIndex = 1,
             exposureFrames = 4,
             note = "Butterfly wings down",
-            layerDrawings = mapOf(butterflyLayerId to listOf(wingArc2))
+            layerShapes = mapOf(
+                charLayerId to listOf(headCircle.copy(id = "shape-stickman-head-f2")),
+                butterflyLayerId to listOf(leftWingDown, rightWingDown)
+            ),
+            layerDrawings = mapOf(
+                charLayerId to listOf(
+                    stickBody.copy(id = "stroke-stickman-body-f2"),
+                    stickArmsFrame2,
+                    stickLegs.copy(id = "stroke-stickman-legs-f2")
+                ),
+                butterflyLayerId to listOf(wingArc2)
+            )
         )
 
         val orbitTrack = MotionTrack(

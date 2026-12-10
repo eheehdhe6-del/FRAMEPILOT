@@ -252,11 +252,11 @@ fun ProjectLibraryScreen(
                                     onDismissRequest = { showOverflowMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Load After College 30s Reel") },
+                                        text = { Text("Load Stickman & Butterfly Sample") },
                                         leadingIcon = { Icon(Icons.Rounded.MovieCreation, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            viewModel.loadSampleGraduationReel(onOpenProject)
+                                            viewModel.loadSampleButterflyReel(onOpenProject)
                                         }
                                     )
                                     DropdownMenuItem(

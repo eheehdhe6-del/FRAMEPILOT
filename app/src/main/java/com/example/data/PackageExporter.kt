@@ -198,6 +198,19 @@ object PackageExporter {
             }
             appendLine()
         }
+        appendLine("## Quick 4-Step Guide (Works for Any AI Model)")
+        if (project.isStaticGraphic) {
+            appendLine("- **Step 1**: You are creating **1 static image/design** (`${project.canvasWidth}×${project.canvasHeight}px`) — NOT a video.")
+            appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` starting from the **Simple AI Quick-Read Summary** at the top.")
+            appendLine("- **Step 3**: Place layers from back to front using the `% across / % down` positions (0%,0% = top-left).")
+            appendLine("- **Step 4**: Use `design-brief.md`, `sketches/spatial-map.md`, `assets/*.svg`, or `project.json` if you need extra details.")
+        } else {
+            appendLine("- **Step 1**: You are creating an **animation/reel** (`${project.canvasWidth}×${project.canvasHeight}px`, ${project.fps} FPS, ${project.totalDurationMs} ms).")
+            appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` starting from the **Simple AI Quick-Read Summary** at the top.")
+            appendLine("- **Step 3**: Build each scene in order, drawing layers back to front using `% across / % down` (0%,0% = top-left).")
+            appendLine("- **Step 4**: Apply the listed movements/frames/camera notes. Use `project.json` or `assets/*.svg` for exact code data.")
+        }
+        appendLine()
         if (project.isStaticGraphic) {
             appendLine("1. Read `OPENCODE-PROMPT.md` for the self-contained 2D Visual ASCII Canvas Render, exact pixel dimensions, imported base image info, palette, Z-ordered layers, shapes, arrows, text, and stroke markup.")
             appendLine("2. Inspect `design-brief.md` for the static deliverable goal, custom dimensions, and layout notes.")
@@ -292,6 +305,18 @@ object PackageExporter {
             appendLine()
 
             val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
+            val firstFramePoses = if (project.isStaticGraphic) emptyMap() else RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
+            append(
+                SpatialMapGenerator.buildPlainEnglishSceneSummary(
+                    project = project,
+                    scene = scene,
+                    firstFrame = firstFrame,
+                    activePosesByLayer = firstFramePoses,
+                    sketchAsDirectionOnly = options.sketchAsDirectionOnly,
+                    externalStyleGuideNote = options.externalStyleGuideNote
+                )
+            )
+            appendLine()
             appendLine("### 2D Visual Canvas Render (What the Creator Sees)")
             if (options.sketchAsDirectionOnly) {
                 appendLine(
@@ -308,7 +333,6 @@ object PackageExporter {
             appendLine()
 
             appendLine("### Layers & Exact Visual Geometry (Back-to-Front Z-Order)")
-            val firstFramePoses = if (project.isStaticGraphic) emptyMap() else RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
             if (orderedLayers.isEmpty()) {
                 appendLine("_No layers in canvas._")
                 appendLine()

@@ -134,10 +134,10 @@ class StudioRobolectricUiTests {
                 composeTestRule.onAllNodesWithText("0 project(s)").fetchSemanticsNodes().isEmpty()
         }
         composeTestRule.onNodeWithTag("library_projects_grid")
-            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
+            .performScrollToNode(hasTestTag("project_card_sample-park-butterfly"))
 
         // Open seeded sample project with pre-existing strokes/shapes
-        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").performClick()
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)
             composeTestRule.onAllNodesWithTag("studio_drawing_canvas").fetchSemanticsNodes().isNotEmpty()
@@ -211,19 +211,19 @@ class StudioRobolectricUiTests {
                 composeTestRule.onAllNodesWithText("0 project(s)").fetchSemanticsNodes().isEmpty()
         }
         composeTestRule.onNodeWithTag("library_projects_grid")
-            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
+            .performScrollToNode(hasTestTag("project_card_sample-park-butterfly"))
 
-        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").performClick()
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)
             composeTestRule.onAllNodesWithTag("studio_drawing_canvas").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.waitForIdle()
 
-        // Open Layers sheet, select Graduate Protagonist, and open PoseEditorSheet
+        // Open Layers sheet, select Stickman Hero, and open PoseEditorSheet
         composeTestRule.onNodeWithTag("timeline_layers_button").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("layer_row_grad-s1-hero").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("layer_row_layer-char-stickman").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("edit_2d_pose_button").performScrollTo().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
@@ -239,8 +239,8 @@ class StudioRobolectricUiTests {
             canvasBounds.height > 120f && canvasBounds.bottom <= panelBounds.top + 2f
         )
 
-        // Scene 1 places Graduate Protagonist at (540, 1220) scale 1.16 with rightHand y=+42*1.16 -> 1175.92f.toInt() = 1175 px
-        composeTestRule.onNodeWithText("rightHand Y: 1175 px").performScrollTo().assertIsDisplayed()
+        // Park Butterfly sample places Stickman Hero at (540, 1140) with rightHand y=1060 px
+        composeTestRule.onNodeWithText("rightHand Y: 1060 px").performScrollTo().assertIsDisplayed()
 
         // Switch to Whole Body mode, drag the entire character on canvas, and test Size + Angle controls
         composeTestRule.onNodeWithTag("pose_mode_whole_body").performScrollTo().performClick()
@@ -379,18 +379,18 @@ class StudioRobolectricUiTests {
     }
 
     @Test
-    fun `after graduation 30s reel appears in library, switches across scenes in studio, and exports all 6 scenes`() {
+    fun `park butterfly stickman reel is seeded instead of graduation and exports weak-model plain summary`() {
         composeTestRule.waitForIdle()
 
         composeTestRule.waitUntil(timeoutMillis = 8_000) {
             composeTestRule.onAllNodesWithTag("library_projects_grid").fetchSemanticsNodes().isNotEmpty() &&
                 composeTestRule.onAllNodesWithText("0 project(s)").fetchSemanticsNodes().isEmpty()
         }
-        // Only the single 30s flagship sample should be seeded (no legacy butterfly card)
-        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").assertDoesNotExist()
+        // Only the Stickman + Butterfly sample should be seeded (no graduation card)
+        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").assertDoesNotExist()
         composeTestRule.onNodeWithTag("library_projects_grid")
-            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
-        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+            .performScrollToNode(hasTestTag("project_card_sample-park-butterfly"))
+        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").performClick()
 
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)
@@ -398,37 +398,23 @@ class StudioRobolectricUiTests {
         }
         composeTestRule.waitForIdle()
 
-        // StudioTopBar displays multi-scene badge "1/6 · Campus Hook"
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule.onAllNodesWithText("1/6 · Campus Hook", substring = true).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithText("Park Morning Walk", substring = true).fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("After College Ends (30s)").assertIsDisplayed()
-        composeTestRule.onNodeWithText("1/6 · Campus Hook", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Park Butterfly Reel").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Park Morning Walk", substring = true).assertIsDisplayed()
 
-        // Open Scene Planner from top bar trigger and switch to Scene 5 (Sunrise Clarity)
-        composeTestRule.onNodeWithTag("studio_scene_planner_trigger").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Total Reel Duration: 30.0s across 6 scene(s)").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("scene_chip_grad-scene-5").performScrollTo().performClick()
-        composeTestRule.waitForIdle()
-
-        // Close Scene Planner sheet via Save Scene Plan
-        composeTestRule.onNodeWithText("Save Scene Plan").performScrollTo().performClick()
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule.onAllNodesWithText("Save Scene Plan").fetchSemanticsNodes().isEmpty()
-        }
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("5/6 · Sunrise Clarity", substring = true).assertIsDisplayed()
-
-        // Export OpenCode package and confirm direction-only setting + multi-scene output are present
+        // Export OpenCode package and confirm simple plain-English AI summary + butterfly/stickman content
         composeTestRule.onNodeWithTag("studio_export_button").performClick()
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)
             composeTestRule.onAllNodesWithTag("export_file_content_text").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("New Chapter Finale", substring = true).assertExists()
+        composeTestRule.onNodeWithText("Simple AI Quick-Read Summary", substring = true).assertExists()
+        composeTestRule.onNodeWithText("Coral Butterfly", substring = true).assertExists()
+        composeTestRule.onNodeWithText("Stickman Hero", substring = true).assertExists()
     }
 
     @Test
@@ -440,8 +426,8 @@ class StudioRobolectricUiTests {
                 composeTestRule.onAllNodesWithText("0 project(s)").fetchSemanticsNodes().isEmpty()
         }
         composeTestRule.onNodeWithTag("library_projects_grid")
-            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
-        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+            .performScrollToNode(hasTestTag("project_card_sample-park-butterfly"))
+        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").performClick()
 
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)
@@ -449,38 +435,33 @@ class StudioRobolectricUiTests {
         }
         composeTestRule.waitForIdle()
 
-        // 1. Toggle Whole Reel connected mode -> shows continuous reel scrubber & scene strip
-        composeTestRule.onNodeWithTag("timeline_connected_mode_toggle").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("connected_reel_sequence_bar").assertIsDisplayed()
-
-        // Step Next Frame across scenes in Scene 1 (Sample Scene 1 has multiple frames -> step through and verify stop resets to 0.0s)
+        // 1. Step Next Frame (F2/2), toggle reverse, verify Stop resets to F1/2, and Reel toggle shows 0.0s/4.0s
         composeTestRule.onNodeWithTag("timeline_next_frame").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("timeline_next_frame").performClick()
-        composeTestRule.waitForIdle()
-
-        // Reverse toggle works cleanly
+        composeTestRule.onNodeWithTag("timeline_status_label").assertTextContains("F2/2", substring = true)
         composeTestRule.onNodeWithTag("timeline_reverse_toggle").performClick()
         composeTestRule.waitForIdle()
-
-        // Stop resets playhead back to 0.0s / 30.0s & Scene 1
         composeTestRule.onNodeWithTag("timeline_stop").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("timeline_status_label").assertTextContains("0.0s/30.0s", substring = true)
+        composeTestRule.onNodeWithTag("timeline_status_label").assertTextContains("F1/2", substring = true)
+        composeTestRule.onNodeWithTag("timeline_connected_mode_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("timeline_status_label").assertTextContains("0.0s/4.0s", substring = true)
+        composeTestRule.onNodeWithTag("timeline_connected_mode_toggle").performClick()
+        composeTestRule.waitForIdle()
 
-        // 2. Open Scene Planner -> confirm old broken transition selector is removed (only Hard Cut)
+        // 2. Open Scene Planner -> add a second scene, confirm Hard Cut only, move Scene 1 down, add Fade In, and Combine All
         composeTestRule.onNodeWithTag("studio_scene_planner_trigger").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Transition to next scene").assertDoesNotExist()
         composeTestRule.onNodeWithText("Crossfade").assertDoesNotExist()
 
-        // Swap Scene 1 down -> Scene 2 ("Hallway Routine") moves to #1 ("1. Hallway Routine")
-        composeTestRule.onNodeWithTag("scene_move_down_grad-scene-1").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("planner_add_scene_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("scene_chip_grad-scene-2").performScrollTo().assertTextContains("1. Hallway Routine", substring = true)
 
-        // Add Fade In (0.5s) and Combine All scenes into one continuous editable scene
+        composeTestRule.onNodeWithTag("scene_move_down_scene-park-01").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithTag("planner_add_fade_in_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("planner_combine_all_scenes_button").performScrollTo().performClick()
@@ -499,8 +480,8 @@ class StudioRobolectricUiTests {
                 composeTestRule.onAllNodesWithText("0 project(s)").fetchSemanticsNodes().isEmpty()
         }
         composeTestRule.onNodeWithTag("library_projects_grid")
-            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
-        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+            .performScrollToNode(hasTestTag("project_card_sample-park-butterfly"))
+        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").performClick()
 
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)
@@ -559,8 +540,8 @@ class StudioRobolectricUiTests {
                 composeTestRule.onAllNodesWithText("0 project(s)").fetchSemanticsNodes().isEmpty()
         }
         composeTestRule.onNodeWithTag("library_projects_grid")
-            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
-        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+            .performScrollToNode(hasTestTag("project_card_sample-park-butterfly"))
+        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").performClick()
 
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)
@@ -594,17 +575,17 @@ class StudioRobolectricUiTests {
         // 5. Open Layers sheet -> verify single clean static pill and animated pill
         composeTestRule.onNodeWithTag("timeline_layers_button").performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule.onAllNodesWithTag("toggle_static_layer_grad-s1-bg").fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithTag("toggle_static_layer_layer-bg-park").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-bg").performScrollTo().assertTextContains("Static · Holds Scene")
-        composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-hero").performScrollTo().assertTextContains("Animated · Cels")
+        composeTestRule.onNodeWithTag("toggle_static_layer_layer-bg-park").performScrollTo().assertTextContains("Static · Holds Scene")
+        composeTestRule.onNodeWithTag("toggle_static_layer_layer-char-stickman").performScrollTo().assertTextContains("Animated · Cels")
 
         // Toggle static mode for hero layer and verify it updates
-        composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-hero").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("toggle_static_layer_layer-char-stickman").performScrollTo().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("toggle_static_layer_grad-s1-hero").performScrollTo().assertTextContains("Static · Holds Scene")
+        composeTestRule.onNodeWithTag("toggle_static_layer_layer-char-stickman").performScrollTo().assertTextContains("Static · Holds Scene")
     }
 
     @Test
@@ -627,8 +608,8 @@ class StudioRobolectricUiTests {
 
         // 2. Open project and verify Canvas Fill-Screen toggle & Top-Bar Fullscreen toggle
         composeTestRule.onNodeWithTag("library_projects_grid")
-            .performScrollToNode(hasTestTag("project_card_sample-graduation-reel"))
-        composeTestRule.onNodeWithTag("project_card_sample-graduation-reel").performClick()
+            .performScrollToNode(hasTestTag("project_card_sample-park-butterfly"))
+        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").performClick()
 
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)

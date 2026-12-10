@@ -56,7 +56,7 @@ class ProjectStore(private val context: Context) {
         private val pendingIoOps = AtomicInteger(0)
         private val storeEpoch = java.util.concurrent.atomic.AtomicLong(0L)
         private val knownProjectRoots = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-        private const val SAMPLE_MARKER_FILE = ".sample_v4_migrated"
+        private const val SAMPLE_MARKER_FILE = ".sample_v5_butterfly"
 
         suspend fun awaitIdle() {
             while (pendingIoOps.get() > 0) {
@@ -121,9 +121,9 @@ class ProjectStore(private val context: Context) {
     suspend fun ensureSeededAndList(): List<ProjectSummary> = runIoLocked {
         val marker = File(projectsDir, SAMPLE_MARKER_FILE)
         if (!marker.exists()) {
-            File(projectsDir, "sample-park-butterfly").takeIf { it.exists() }?.deleteRecursively()
-            writeAtomic(SampleProjects.createAfterGraduationReelSample())
-            marker.writeText("2", Charsets.UTF_8)
+            File(projectsDir, "sample-graduation-reel").takeIf { it.exists() }?.deleteRecursively()
+            writeAtomic(SampleProjects.createParkButterflySample())
+            marker.writeText("3", Charsets.UTF_8)
         }
         readAllSummariesUnlocked()
     }

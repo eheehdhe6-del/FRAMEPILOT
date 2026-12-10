@@ -325,7 +325,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             undoRedo.clear()
             _uiState.update { it.copy(isLoading = true) }
             val loaded = store.loadProject(projectId)
-                ?: SampleProjects.createAfterGraduationReelSample().also { store.saveProject(it) }
+                ?: SampleProjects.createParkButterflySample().also { store.saveProject(it) }
             val sanitized = loaded.copy(
                 scenes = loaded.scenes.map { scene ->
                     val firstFrame = scene.orderedFrames().firstOrNull()
@@ -910,70 +910,139 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val proj = state.project ?: return
         val scene = state.activeScene ?: return
         val fillColor = state.brushColorHex
-        val activePoses = RigEngine.buildActivePosesByLayer(scene, state.selectedFrame)
+        val firstSceneFrameId = scene.orderedFrames().firstOrNull()?.id
+        val activePoses = RigEngine.buildActivePosesByLayer(scene, state.selectedFrame, state.layerPlaybackStates)
 
-        // 1. Hit-test shapes top-down
-        val hitShape = scene.orderedLayers().reversed()
-            .filter { it.visible && !it.locked }
-            .flatMap { layer ->
-                layer.sceneShapes.reversed().map { sh ->
-                    val targetPose = RigEngine.resolveTargetPose(sh.rigAttachment, layer.id, activePoses)
-                    sh to RigEngine.deformShape(sh, targetPose)
+        data class FillHit(
+            val isFrame: Boolean,
+            val isShape: Boolean,
+            val frameId: String?,
+            val layerId: String,
+            val itemId: String,
+            val area: Float
+        )
+
+        val orderedUnlockedLayers = scene.orderedLayers()
+            .reversed()
+            .filter { layer ->
+                val eval = state.layerPlaybackStates[layer.id]
+                layer.visible && !layer.locked && (eval == null || (eval.visible && !eval.hasEndedHold))
+            }
+
+        // Check layers top-down; within each layer pick the smallest enclosing closed shape or closed loop
+        // so inner details (e.g., an eye inside a head loop) are targeted accurately.
+        var matchedTarget: FillHit? = null
+        for (layer in orderedUnlockedLayers) {
+            val isStatic = layer.effectiveIsStatic
+            val eval = state.layerPlaybackStates[layer.id]
+            val layerFrame = eval?.activeFrame ?: state.selectedFrame
+            val isFirstFrame = if (eval != null) {
+                eval.activeCelNumber == 1
+            } else {
+                layerFrame == null || layerFrame.id == firstSceneFrameId
+            }
+            val frameShapes = if (!isStatic) layerFrame?.layerShapes?.get(layer.id).orEmpty() else emptyList()
+            val frameStrokes = if (!isStatic) layerFrame?.layerDrawings?.get(layer.id).orEmpty() else emptyList()
+            val persistentShapes = if (isStatic || (isFirstFrame && frameShapes.isEmpty())) layer.sceneShapes else emptyList()
+            val persistentStrokes = if (isStatic || (isFirstFrame && frameStrokes.isEmpty())) layer.sceneStrokes else emptyList()
+
+            val candidates = mutableListOf<FillHit>()
+
+            frameShapes.reversed().forEach { sh ->
+                val pose = RigEngine.resolveTargetPose(sh.rigAttachment, layer.id, activePoses)
+                val def = RigEngine.deformShape(sh, pose)
+                if (CanvasTransformEngine.hitTestClosedShapeInterior(def, docX, docY)) {
+                    val area = (kotlin.math.abs(def.width) * kotlin.math.abs(def.height)).coerceAtLeast(1f)
+                    candidates.add(FillHit(isFrame = true, isShape = true, frameId = layerFrame!!.id, layerId = layer.id, itemId = sh.id, area = area))
                 }
             }
-            .firstOrNull { (_, deformed) -> CanvasTransformEngine.hitTestShape(deformed, docX, docY) }
-            ?.first
-
-        if (hitShape != null) {
-            mutateActiveScene { sc ->
-                sc.copy(
-                    layers = sc.layers.map { l ->
-                        l.copy(
-                            sceneShapes = l.sceneShapes.map { s ->
-                                if (s.id == hitShape.id) s.copy(filled = true, fillColorHex = fillColor) else s
-                            }
-                        )
-                    }
-                )
+            persistentShapes.reversed().forEach { sh ->
+                val pose = RigEngine.resolveTargetPose(sh.rigAttachment, layer.id, activePoses)
+                val def = RigEngine.deformShape(sh, pose)
+                if (CanvasTransformEngine.hitTestClosedShapeInterior(def, docX, docY)) {
+                    val area = (kotlin.math.abs(def.width) * kotlin.math.abs(def.height)).coerceAtLeast(1f)
+                    candidates.add(FillHit(isFrame = false, isShape = true, frameId = null, layerId = layer.id, itemId = sh.id, area = area))
+                }
             }
+            frameStrokes.reversed().forEach { st ->
+                val pose = RigEngine.resolveTargetPose(st.rigAttachment, layer.id, activePoses)
+                val def = RigEngine.deformStroke(st, pose, proj.canvasWidth, proj.canvasHeight)
+                if (CanvasTransformEngine.isClosedStrokeLoop(def) &&
+                    CanvasTransformEngine.pointInPolygon(docX, docY, def.points.map { it.x to it.y })
+                ) {
+                    val area = CanvasTransformEngine.computeStrokePolygonArea(def.points)
+                    candidates.add(FillHit(isFrame = true, isShape = false, frameId = layerFrame!!.id, layerId = layer.id, itemId = st.id, area = area))
+                }
+            }
+            persistentStrokes.reversed().forEach { st ->
+                val pose = RigEngine.resolveTargetPose(st.rigAttachment, layer.id, activePoses)
+                val def = RigEngine.deformStroke(st, pose, proj.canvasWidth, proj.canvasHeight)
+                if (CanvasTransformEngine.isClosedStrokeLoop(def) &&
+                    CanvasTransformEngine.pointInPolygon(docX, docY, def.points.map { it.x to it.y })
+                ) {
+                    val area = CanvasTransformEngine.computeStrokePolygonArea(def.points)
+                    candidates.add(FillHit(isFrame = false, isShape = false, frameId = null, layerId = layer.id, itemId = st.id, area = area))
+                }
+            }
+
+            if (candidates.isNotEmpty()) {
+                matchedTarget = candidates.minByOrNull { it.area }
+                break
+            }
+        }
+
+        val target = matchedTarget
+        if (target == null) {
+            showToast("Tap inside a closed shape or drawn loop to fill")
             return
         }
 
-        // 2. Hit-test closed drawn loops
-        val activeLayer = state.selectedLayer
-        if (activeLayer != null && activeLayer.visible && !activeLayer.locked) {
-            val closedStroke = activeLayer.sceneStrokes.reversed().firstOrNull { stroke ->
-                val targetPose = RigEngine.resolveTargetPose(stroke.rigAttachment, activeLayer.id, activePoses)
-                val deformed = RigEngine.deformStroke(stroke, targetPose, proj.canvasWidth, proj.canvasHeight)
-                if (deformed.points.size < 4) return@firstOrNull false
-                val first = deformed.points.first()
-                val last = deformed.points.last()
-                val isClosed = hypot(first.x - last.x, first.y - last.y) < 120f
-                isClosed && CanvasTransformEngine.pointInPolygon(docX, docY, deformed.points.map { it.x to it.y })
-            }
-            if (closedStroke != null) {
-                mutateActiveScene { sc ->
-                    sc.copy(
-                        layers = sc.layers.map { l ->
-                            if (l.id == activeLayer.id) {
-                                l.copy(
-                                    sceneStrokes = l.sceneStrokes.map { st ->
-                                        if (st.id == closedStroke.id) st.copy(isFilledLoop = true, fillColorHex = fillColor) else st
-                                    }
-                                )
-                            } else l
-                        }
-                    )
-                }
-                return
-            }
-        }
-
-        // 3. Otherwise fill scene background primary color
         mutateActiveScene { sc ->
-            sc.copy(background = sc.background.copy(primaryColorHex = fillColor))
+            when {
+                !target.isFrame && target.isShape -> sc.copy(
+                    layers = sc.layers.map { l ->
+                        if (l.id == target.layerId) {
+                            l.copy(
+                                sceneShapes = l.sceneShapes.map { s ->
+                                    if (s.id == target.itemId) s.copy(filled = true, fillColorHex = fillColor) else s
+                                }
+                            )
+                        } else l
+                    }
+                )
+                target.isFrame && target.isShape -> sc.copy(
+                    frames = sc.frames.map { f ->
+                        if (f.id == target.frameId) {
+                            val updated = f.layerShapes[target.layerId].orEmpty().map { s ->
+                                if (s.id == target.itemId) s.copy(filled = true, fillColorHex = fillColor) else s
+                            }
+                            f.copy(layerShapes = f.layerShapes + (target.layerId to updated))
+                        } else f
+                    }
+                )
+                !target.isFrame && !target.isShape -> sc.copy(
+                    layers = sc.layers.map { l ->
+                        if (l.id == target.layerId) {
+                            l.copy(
+                                sceneStrokes = l.sceneStrokes.map { st ->
+                                    if (st.id == target.itemId) st.copy(isFilledLoop = true, fillColorHex = fillColor) else st
+                                }
+                            )
+                        } else l
+                    }
+                )
+                else -> sc.copy(
+                    frames = sc.frames.map { f ->
+                        if (f.id == target.frameId) {
+                            val updated = f.layerDrawings[target.layerId].orEmpty().map { st ->
+                                if (st.id == target.itemId) st.copy(isFilledLoop = true, fillColorHex = fillColor) else st
+                            }
+                            f.copy(layerDrawings = f.layerDrawings + (target.layerId to updated))
+                        } else f
+                    }
+                )
+            }
         }
-        showToast("Filled background with $fillColor")
     }
 
     fun handleEyedropperTap(docX: Float, docY: Float) {

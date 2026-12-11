@@ -199,6 +199,7 @@ data class StudioUiState(
     val connectedScenesMode: Boolean = false,
     val playheadTimeMs: Long = 0L,
     val timelineExpanded: Boolean = true,
+    val slideDeckExpanded: Boolean = true,
     val advancedMode: Boolean = false,
     val isRecordingPathForTrackId: String? = null,
     val saveStatus: SaveStatus = SaveStatus.SAVED,
@@ -360,6 +361,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         isLoading = false,
                         project = sanitized,
                         activeSceneId = firstScene?.id ?: "",
+                        activeMode = StudioMode.DRAW_FRAMES,
                         selectedLayerId = firstLayer?.id ?: "",
                         selectedFrameId = firstFrame?.id ?: "",
                         selectedShapeIds = emptySet(),
@@ -370,6 +372,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         isCanvasFullscreen = false,
                         hideToolsInFullscreen = false,
                         showSafeArea = loaded.aspectRatioLabel == "9:16",
+                        onionSkinEnabled = !sanitized.isStaticGraphic,
+                        isPlaying = false,
+                        playheadTimeMs = 0L,
+                        slideDeckExpanded = true,
                         canUndo = false,
                         canRedo = false,
                         saveStatus = SaveStatus.SAVED,
@@ -515,6 +521,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // --- Mode, Tool & Viewport ---
 
     fun setMode(mode: StudioMode) {
+        if (_uiState.value.isStaticProject) return
         _uiState.update {
             it.copy(
                 activeMode = mode,
@@ -653,6 +660,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleTimelineExpanded() {
         _uiState.update { it.copy(timelineExpanded = !it.timelineExpanded) }
+    }
+
+    fun toggleSlideDeckExpanded() {
+        _uiState.update { it.copy(slideDeckExpanded = !it.slideDeckExpanded) }
     }
 
     fun toggleAdvancedMode() {
@@ -1802,12 +1813,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val state = _uiState.value
         val scene = state.activeScene ?: return
         val layer = scene.layers.find { it.id == layerId } ?: return
-        if (layer.effectiveIsStatic) {
+        if (!state.isStaticProject && layer.effectiveIsStatic) {
             showToast("Static layers hold across frames and do not use onion skinning")
             return
         }
         val activeId = state.selectedLayerId
-        val currentlyShown = layer.effectiveOnionSkinEnabled(activeId)
+        val currentlyShown = if (state.isStaticProject) {
+            layer.effectiveOnionSkinEnabledForStatic(activeId)
+        } else {
+            layer.effectiveOnionSkinEnabled(activeId)
+        }
         val nextOverride: Boolean? = if (currentlyShown) {
             if (layer.id == activeId) false else null
         } else {
@@ -2433,8 +2448,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addBlankFrameAfterSelected() {
-        playbackJob?.cancel()
         val state = _uiState.value
+        if (state.isStaticProject) return
+        playbackJob?.cancel()
         val scene = state.activeScene ?: return
         val fps = state.project?.fps ?: 12
         val selLayer = state.selectedLayer
@@ -2459,8 +2475,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun duplicateSelectedFrame() {
-        playbackJob?.cancel()
         val state = _uiState.value
+        if (state.isStaticProject) return
+        playbackJob?.cancel()
         val scene = state.activeScene ?: return
         val fps = state.project?.fps ?: 12
         val selLayer = state.selectedLayer
@@ -2486,6 +2503,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteSelectedFrame() {
         val state = _uiState.value
+        if (state.isStaticProject) return
         val scene = state.activeScene ?: return
         val selLayer = state.selectedLayer
         if (selLayer != null && (!selLayer.visible || selLayer.locked)) {
@@ -2499,12 +2517,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun reorderFrame(fromIndex: Int, toIndex: Int) {
+        if (_uiState.value.isStaticProject) return
         mutateActiveScene { sc ->
             sc.copy(frames = TimelineEngine.reorderFrame(sc.frames, fromIndex, toIndex))
         }
     }
 
     fun setSelectedFrameExposure(exposure: Int) {
+        if (_uiState.value.isStaticProject) return
         val frameId = _uiState.value.selectedFrame?.id ?: return
         mutateActiveScene { sc ->
             sc.copy(frames = TimelineEngine.setExposure(sc.frames, frameId, exposure))
@@ -2513,6 +2533,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setSelectedLayerExposure(exposure: Int) {
         val state = _uiState.value
+        if (state.isStaticProject) return
         val layer = state.selectedLayer ?: return
         if (!layer.visible || layer.locked) {
             showToast(if (!layer.visible) "Enable layer '${layer.name}' before changing hold duration" else "Unlock layer '${layer.name}' first")
@@ -2530,6 +2551,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setLayerHoldFrames(layerId: String, holdFrames: Int) {
         val state = _uiState.value
+        if (state.isStaticProject) return
         val layer = state.activeScene?.layers?.find { it.id == layerId } ?: return
         if (!layer.visible || layer.locked) {
             showToast(if (!layer.visible) "Enable layer '${layer.name}' before changing hold duration" else "Unlock layer '${layer.name}' first")
@@ -2546,6 +2568,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setSelectedFrameNote(note: String) {
+        if (_uiState.value.isStaticProject) return
         val frameId = _uiState.value.selectedFrame?.id ?: return
         mutateActiveScene { sc ->
             sc.copy(frames = TimelineEngine.setFrameNote(sc.frames, frameId, note))
@@ -2555,6 +2578,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // --- Playback ---
 
     fun togglePlayPause() {
+        if (_uiState.value.isStaticProject) return
         if (_uiState.value.isPlaying) {
             pausePlayback()
         } else {
@@ -2594,15 +2618,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleLoop() {
+        if (_uiState.value.isStaticProject) return
         _uiState.update { it.copy(loopPlayback = !it.loopPlayback) }
     }
 
     fun toggleReversePlayback() {
+        if (_uiState.value.isStaticProject) return
         _uiState.update { it.copy(reversePlayback = !it.reversePlayback) }
     }
 
     fun seekTimeMs(ms: Long) {
         val state = _uiState.value
+        if (state.isStaticProject) return
         val proj = state.project ?: return
         val scene = state.activeScene ?: return
         val clamped = ms.coerceIn(0L, scene.effectiveDurationMs(proj.fps))
@@ -2629,6 +2656,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun seekGlobalTimeMs(globalMs: Long) {
         val state = _uiState.value
+        if (state.isStaticProject) return
         val proj = state.project ?: return
         val fps = proj.fps.coerceAtLeast(1)
         val ordered = proj.scenes.sortedBy { it.orderIndex }
@@ -2675,6 +2703,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun startPlayback() {
         val state = _uiState.value
+        if (state.isStaticProject) return
         val proj = state.project ?: return
         val initialScene = state.activeScene ?: return
         val initFps = proj.fps.coerceAtLeast(1)
@@ -2823,6 +2852,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // --- Motion Graphics & Camera ---
 
     fun addOrUpdateMotionTrack(track: MotionTrack) {
+        if (_uiState.value.isStaticProject) return
         mutateActiveScene { scene ->
             val exists = scene.motionTracks.any { it.id == track.id }
             val updated = if (exists) {
@@ -2849,6 +2879,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun startRecordingPathForTrack(trackId: String) {
+        if (_uiState.value.isStaticProject) return
         _uiState.update {
             it.copy(
                 isRecordingPathForTrackId = trackId,
@@ -2860,6 +2891,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun addCameraZoomPreset(targetZoom: Float, summary: String) {
+        if (_uiState.value.isStaticProject) return
         val scene = _uiState.value.activeScene ?: return
         val proj = _uiState.value.project ?: return
         val dur = scene.effectiveDurationMs(proj.fps)
@@ -2927,6 +2959,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         durationMs: Long = 1500L
     ) {
         val proj = _uiState.value.project ?: return
+        if (proj.isStaticGraphic) return
         val ordered = proj.scenes.sortedBy { it.orderIndex }.toMutableList()
         val idx = ordered.indexOfFirst { it.id == afterSceneId }
         val insertIdx = if (idx >= 0) idx + 1 else ordered.size
@@ -2971,7 +3004,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         ordered[indexB] = tmp
         val normalized = ordered.mapIndexed { i, sc -> sc.copy(orderIndex = i) }
         mutateProject { p -> p.copy(scenes = normalized) }
-        showToast("Updated scene order")
+        showToast(if (proj.isStaticGraphic) "Updated slide order" else "Updated scene order")
     }
 
     fun duplicateScene(sceneId: String) {
@@ -2985,10 +3018,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val newLid = layerIdMap[l.id] ?: UUID.randomUUID().toString()
             l.copy(
                 id = newLid,
+                isStatic = if (proj.isStaticGraphic) true else l.isStatic,
                 sceneStrokes = l.sceneStrokes.map { it.copy(id = UUID.randomUUID().toString(), layerId = newLid) },
                 sceneShapes = l.sceneShapes.map { it.copy(id = UUID.randomUUID().toString(), layerId = newLid) },
                 sceneTexts = l.sceneTexts.map { it.copy(id = UUID.randomUUID().toString(), layerId = newLid) },
-                skeletonPose = l.skeletonPose?.copy(id = UUID.randomUUID().toString())
+                skeletonPose = if (proj.isStaticGraphic) null else l.skeletonPose?.copy(id = UUID.randomUUID().toString())
             )
         }
         val dupFrames = src.frames.map { f ->
@@ -2999,7 +3033,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 layerPoses = f.layerPoses.mapKeys { (lid, _) -> layerIdMap[lid] ?: lid }
             )
         }
-        val dupTracks = src.motionTracks.map { tr ->
+        val dupTracks = if (proj.isStaticGraphic) emptyList() else src.motionTracks.map { tr ->
             tr.copy(
                 id = UUID.randomUUID().toString(),
                 targetId = layerIdMap[tr.targetId] ?: tr.targetId,
@@ -3018,14 +3052,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val normalized = ordered.mapIndexed { i, sc -> sc.copy(orderIndex = i) }
         mutateProject { p -> p.copy(scenes = normalized) }
         selectScene(dupScene.id)
-        showToast("Duplicated '${src.name}'")
+        showToast(if (proj.isStaticGraphic) "Duplicated slide '${src.name}'" else "Duplicated '${src.name}'")
     }
 
     fun deleteScene(sceneId: String) {
         val proj = _uiState.value.project ?: return
         val ordered = proj.scenes.sortedBy { it.orderIndex }
         if (ordered.size <= 1) {
-            showToast("At least one scene is required")
+            showToast(if (proj.isStaticGraphic) "At least one slide is required" else "At least one scene is required")
             return
         }
         val idx = ordered.indexOfFirst { it.id == sceneId }
@@ -3035,11 +3069,102 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             val nextScene = remaining[idx.coerceAtMost(remaining.lastIndex)]
             selectScene(nextScene.id)
         }
-        showToast("Removed scene")
+        showToast(if (proj.isStaticGraphic) "Removed slide" else "Removed scene")
     }
+
+    // --- Static Multi-Page Slide Deck Operations ---
+
+    fun selectSlide(slideId: String) = selectScene(slideId)
+
+    fun stepSlide(delta: Int) {
+        val ordered = _uiState.value.orderedScenes()
+        if (ordered.isEmpty()) return
+        val curIdx = ordered.indexOfFirst { it.id == _uiState.value.activeSceneId }.coerceAtLeast(0)
+        val targetIdx = (curIdx + delta).coerceIn(0, ordered.lastIndex)
+        if (targetIdx != curIdx) {
+            selectScene(ordered[targetIdx].id)
+        }
+    }
+
+    fun addBlankSlide(name: String? = null) {
+        val proj = _uiState.value.project ?: return
+        val ordered = proj.scenes.sortedBy { it.orderIndex }
+        val slideNumber = ordered.size + 1
+        val slideName = name?.trim()?.takeIf { it.isNotBlank() } ?: "Slide $slideNumber"
+        val newSlide = Scene(
+            id = UUID.randomUUID().toString(),
+            orderIndex = ordered.size,
+            name = slideName,
+            durationMs = 1000L,
+            background = BackgroundSpec(
+                type = BackgroundType.SOLID,
+                primaryColorHex = "#FFFDF9"
+            ),
+            layers = listOf(
+                Layer(
+                    name = "Background",
+                    category = LayerCategory.BACKGROUND,
+                    isStatic = true,
+                    orderIndex = 0
+                ),
+                Layer(
+                    name = "Sketch & Markup",
+                    category = LayerCategory.PROPS,
+                    isStatic = true,
+                    orderIndex = 1
+                )
+            ),
+            frames = listOf(
+                AnimationFrame(
+                    orderIndex = 0,
+                    exposureFrames = 1,
+                    note = "Static layout slide"
+                )
+            ),
+            transitionOut = SceneTransition(SceneTransitionType.CUT, 0L)
+        )
+        mutateProject { p ->
+            val updated = (p.scenes.sortedBy { it.orderIndex } + newSlide).mapIndexed { i, sc -> sc.copy(orderIndex = i) }
+            p.copy(scenes = updated)
+        }
+        selectScene(newSlide.id)
+        showToast("Added '$slideName'")
+    }
+
+    fun duplicateSlide(slideId: String? = null) {
+        val targetId = slideId ?: _uiState.value.activeScene?.id ?: return
+        duplicateScene(targetId)
+    }
+
+    fun moveSlide(slideId: String, delta: Int) {
+        moveScene(slideId, delta)
+    }
+
+    fun reorderSlide(fromIndex: Int, toIndex: Int) {
+        val proj = _uiState.value.project ?: return
+        val ordered = proj.scenes.sortedBy { it.orderIndex }.toMutableList()
+        if (fromIndex !in ordered.indices || toIndex !in ordered.indices || fromIndex == toIndex) return
+        val moved = ordered.removeAt(fromIndex)
+        ordered.add(toIndex, moved)
+        val normalized = ordered.mapIndexed { i, sc -> sc.copy(orderIndex = i) }
+        mutateProject { p -> p.copy(scenes = normalized) }
+        showToast("Updated slide order")
+    }
+
+    fun renameSlide(slideId: String, name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        mutateProject { p ->
+            p.copy(scenes = p.scenes.map { sc -> if (sc.id == slideId) sc.copy(name = trimmed) else sc })
+        }
+        showToast("Renamed slide to '$trimmed'")
+    }
+
+    fun deleteSlide(slideId: String) = deleteScene(slideId)
 
     fun addSceneFadeEffect(fadeIn: Boolean, fadeOut: Boolean, durationMs: Long = 500L) {
         val state = _uiState.value
+        if (state.isStaticProject) return
         val proj = state.project ?: return
         val scene = state.activeScene ?: return
         val sceneDur = scene.effectiveDurationMs(proj.fps).coerceAtLeast(600L)
@@ -3099,6 +3224,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun mergeSceneWithNext(sceneId: String) {
         val proj = _uiState.value.project ?: return
+        if (proj.isStaticGraphic) return
         val ordered = proj.scenes.sortedBy { it.orderIndex }
         val idx = ordered.indexOfFirst { it.id == sceneId }
         if (idx < 0 || idx >= ordered.lastIndex) {
@@ -3122,6 +3248,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun combineAllScenesIntoOne() {
         val proj = _uiState.value.project ?: return
+        if (proj.isStaticGraphic) return
         val ordered = proj.scenes.sortedBy { it.orderIndex }
         if (ordered.size <= 1) {
             showToast("All scenes are already combined into one continuous scene")
@@ -3326,7 +3453,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         height: Int,
         aspectLabel: String,
         brief: String,
-        notes: String
+        notes: String,
+        slideName: String? = null
     ) {
         val w = width.coerceIn(240, 4096)
         val h = height.coerceIn(240, 4096)
@@ -3338,14 +3466,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 aspectRatioLabel = aspectLabel.trim().ifBlank { "${w}×${h}" },
                 creativeBrief = brief.trim(),
                 scenes = proj.scenes.map { sc ->
-                    if (sc.id == sceneId) sc.copy(notes = notes.trim()) else sc
+                    if (sc.id == sceneId) {
+                        sc.copy(
+                            name = slideName?.trim()?.takeIf { it.isNotBlank() } ?: sc.name,
+                            notes = notes.trim()
+                        )
+                    } else sc
                 }
             )
         }
         _uiState.update {
             it.copy(
                 hasCustomViewport = false,
-                snackbarMessage = "Updated canvas (${w}×${h}px) & design brief"
+                snackbarMessage = "Updated canvas (${w}×${h}px) & slide brief"
             )
         }
     }

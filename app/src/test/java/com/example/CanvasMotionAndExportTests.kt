@@ -850,13 +850,21 @@ class CanvasMotionAndExportTests {
         assertFalse("motion/motion-specs.md must be omitted", pkg.files.containsKey("motion/motion-specs.md"))
 
         val prompt = pkg.files.getValue("OPENCODE-PROMPT.md")
-        assertTrue(prompt.contains("SINGLE-FRAME STATIC GRAPHIC"))
+        assertTrue(prompt.contains("MULTI-PAGE STATIC GRAPHIC"))
         assertTrue(prompt.contains("NOT A VIDEO"))
         assertTrue(prompt.contains("1240×1754px"))
         assertTrue(prompt.contains("speaker_photo.jpg"))
         assertTrue(prompt.contains("DESIGN SUMMIT"))
+        assertTrue(prompt.contains("\"slides-deck.json\"") || prompt.contains("slides-deck.json"))
         assertFalse(prompt.contains("Frame-by-Frame Cels"))
         assertFalse(prompt.contains("### Motion Tracks"))
+
+        assertTrue("slides-deck.json must exist for static graphic projects", pkg.files.containsKey("slides-deck.json"))
+        val deckJson = pkg.files.getValue("slides-deck.json")
+        assertTrue(deckJson.contains("\"deliverableType\": \"MULTI_PAGE_STATIC_SLIDES\""))
+        assertTrue(deckJson.contains("\"isAnimated\": false"))
+        assertTrue(deckJson.contains("\"slideCount\": 1"))
+        assertTrue(deckJson.contains("\"DESIGN SUMMIT\""))
 
         val brief = pkg.files.getValue("design-brief.md")
         assertTrue(brief.contains("STATIC GRAPHIC"))
@@ -864,8 +872,9 @@ class CanvasMotionAndExportTests {
         assertTrue(brief.contains("speaker_photo.jpg"))
 
         val manifest = pkg.files.getValue("package-manifest.json")
-        assertTrue(manifest.contains("\"deliverableType\": \"static_graphic\""))
+        assertTrue(manifest.contains("\"deliverableType\": \"static_graphic_deck\""))
         assertTrue(manifest.contains("\"projectType\": \"STATIC_GRAPHIC\""))
+        assertTrue(manifest.contains("\"slideCount\": 1"))
         assertFalse("Static graphic manifest should omit fps", manifest.contains("\"fps\""))
 
         val zipBytes = PackageExporter.exportToZipBytes(updatedPoster)
@@ -874,6 +883,92 @@ class CanvasMotionAndExportTests {
         assertEquals(1240, reimported.canvasWidth)
         assertEquals(1754, reimported.canvasHeight)
         assertEquals(updatedPoster.creativeBrief, reimported.creativeBrief)
+    }
+
+    @Test
+    fun `multi-slide static deck exports unified ordered slides array in slides-deck json and prompt with zip roundtrip`() {
+        val base = SampleProjects.createBlankProject(
+            name = "Campaign Deck",
+            width = 1080,
+            height = 1350,
+            aspectLabel = "4:5",
+            fps = 1,
+            projectType = com.example.domain.model.ProjectType.STATIC_GRAPHIC,
+            creativeBrief = "3-slide social carousel for product launch"
+        )
+        val slide1 = base.scenes.single().copy(
+            id = "slide-cover",
+            orderIndex = 0,
+            name = "Cover Hook",
+            layers = base.scenes.single().layers.mapIndexed { idx, layer ->
+                if (idx != 1) layer else layer.copy(
+                    sceneTexts = listOf(SceneText(id = "t1", layerId = layer.id, text = "LAUNCH DAY", x = 140f, y = 220f))
+                )
+            },
+            frames = listOf(AnimationFrame(orderIndex = 0, note = "Big hero title on cover"))
+        )
+        val slide2 = slide1.copy(
+            id = "slide-features",
+            orderIndex = 1,
+            name = "Feature Grid",
+            layers = slide1.layers.mapIndexed { idx, layer ->
+                if (idx != 1) layer else layer.copy(
+                    sceneTexts = listOf(SceneText(id = "t2", layerId = layer.id, text = "3 CORE PILLARS", x = 120f, y = 200f)),
+                    sceneShapes = listOf(SceneShape(id = "s2", layerId = layer.id, shapeType = ShapeType.RECTANGLE, x = 100f, y = 400f, width = 880f, height = 300f)),
+                    sceneStrokes = listOf(DrawingStroke(id = "st2", layerId = layer.id, points = listOf(StrokePoint(120f, 900f), StrokePoint(920f, 900f))))
+                )
+            },
+            frames = listOf(AnimationFrame(orderIndex = 0, note = "Highlight card layout"))
+        )
+        val slide3 = slide1.copy(
+            id = "slide-cta",
+            orderIndex = 2,
+            name = "CTA Closing",
+            layers = slide1.layers.mapIndexed { idx, layer ->
+                if (idx != 1) layer else layer.copy(
+                    sceneTexts = listOf(SceneText(id = "t3", layerId = layer.id, text = "SIGN UP NOW", x = 220f, y = 620f)),
+                    sceneShapes = emptyList(),
+                    sceneStrokes = emptyList()
+                )
+            },
+            frames = listOf(AnimationFrame(orderIndex = 0, note = "Strong CTA footer"))
+        )
+        val deckProject = base.copy(scenes = listOf(slide1, slide2, slide3))
+
+        val pkg = PackageExporter.generatePackage(deckProject)
+        assertTrue(pkg.files.containsKey("slides-deck.json"))
+        assertTrue(pkg.files.containsKey("assets/slide_1_slide-cover.svg"))
+        assertTrue(pkg.files.containsKey("assets/slide_2_slide-features.svg"))
+        assertTrue(pkg.files.containsKey("assets/slide_3_slide-cta.svg"))
+        assertFalse(pkg.files.containsKey("scenes/scene_1_slide-cover.json"))
+
+        val deckJson = pkg.files.getValue("slides-deck.json")
+        assertTrue(deckJson.contains("\"slideCount\": 3"))
+        assertTrue(deckJson.contains("\"isAnimated\": false"))
+        val coverIdx = deckJson.indexOf("\"Cover Hook\"")
+        val featIdx = deckJson.indexOf("\"Feature Grid\"")
+        val ctaIdx = deckJson.indexOf("\"CTA Closing\"")
+        assertTrue("Ordered slides must appear sequentially in slides-deck.json", coverIdx in 0 until featIdx && featIdx < ctaIdx)
+        assertTrue(deckJson.contains("Big hero title on cover"))
+        assertTrue(deckJson.contains("Highlight card layout"))
+        assertTrue(deckJson.contains("Strong CTA footer"))
+        assertTrue(deckJson.contains("LAUNCH DAY"))
+        assertTrue(deckJson.contains("3 CORE PILLARS"))
+        assertTrue(deckJson.contains("SIGN UP NOW"))
+
+        val prompt = pkg.files.getValue("OPENCODE-PROMPT.md")
+        assertTrue(prompt.contains("MULTI-PAGE STATIC GRAPHIC"))
+        assertTrue(prompt.contains("3-slide static graphic deck"))
+        assertTrue(prompt.contains("Unified Multi-Slide Deck JSON Specification (`slides-deck.json`)"))
+        assertTrue(prompt.contains("3 CORE PILLARS"))
+        assertTrue(prompt.contains("SIGN UP NOW"))
+
+        val startHere = pkg.files.getValue("START-HERE.md")
+        assertTrue(startHere.contains("3 independent static visual artboard(s)/slide(s)"))
+
+        val reimported = PackageImporter.importBytes(PackageExporter.exportToZipBytes(deckProject), assignNewId = false).project
+        assertEquals(3, reimported.scenes.size)
+        assertEquals(listOf("Cover Hook", "Feature Grid", "CTA Closing"), reimported.scenes.sortedBy { it.orderIndex }.map { it.name })
     }
 
     @Test

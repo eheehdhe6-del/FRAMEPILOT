@@ -182,7 +182,7 @@ fun ExportPreviewScreen(
                         Text("OpenCode Package Export", style = MaterialTheme.typography.titleMedium, color = colors.ink)
                         Text(
                             if (proj.isStaticGraphic) {
-                                "${pkg.files.size} files · Static Graphic (${proj.canvasWidth}×${proj.canvasHeight}px)"
+                                "${pkg.files.size} files · Static Deck (${proj.scenes.size} slide(s) · ${proj.canvasWidth}×${proj.canvasHeight}px)"
                             } else {
                                 "${pkg.files.size} structured files · Text-only AI ready"
                             },

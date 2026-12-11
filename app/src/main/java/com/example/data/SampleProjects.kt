@@ -74,12 +74,12 @@ object SampleProjects {
             id = UUID.randomUUID().toString(),
             orderIndex = 0,
             exposureFrames = 1,
-            note = if (isStatic) "Static layout canvas" else "Opening frame"
+            note = if (isStatic) "Static layout slide" else "Opening frame"
         )
         val scene1 = Scene(
             id = UUID.randomUUID().toString(),
             orderIndex = 0,
-            name = if (isStatic) "Canvas" else "Scene 1",
+            name = if (isStatic) "Slide 1" else "Scene 1",
             durationMs = if (isStatic) 1000L else 4000L,
             background = BackgroundSpec(
                 type = if (!initialImageUri.isNullOrBlank()) BackgroundType.IMAGE else BackgroundType.SOLID,

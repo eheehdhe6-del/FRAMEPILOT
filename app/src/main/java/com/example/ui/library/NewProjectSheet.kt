@@ -161,7 +161,7 @@ fun NewProjectSheet(
                     )
                     Text(
                         if (projectType == ProjectType.STATIC_GRAPHIC) {
-                            "Single-frame poster, email, layout sketch or photo markup."
+                            "Multi-slide static poster, email, layout sketch or photo markup."
                         } else {
                             "Pick a canvas size and start animating right away."
                         },

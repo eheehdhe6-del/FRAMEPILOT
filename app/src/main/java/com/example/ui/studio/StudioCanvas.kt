@@ -208,11 +208,23 @@ fun StudioCanvas(
 
     val orderedScenes = remember(project.scenes) { project.scenes.sortedBy { it.orderIndex } }
     val activeSceneIndex = orderedScenes.indexOfFirst { it.id == scene.id }
-    val ghostPrevScene = if (state.onionSkinEnabled && !state.isPlaying && prevFrame == null && activeSceneIndex > 0) {
+    val ghostPrevScene = if (
+        state.onionSkinEnabled &&
+        !state.isPlaying &&
+        activeSceneIndex > 0 &&
+        (state.isStaticProject || prevFrame == null)
+    ) {
         val prevSc = orderedScenes[activeSceneIndex - 1]
         prevSc to TimelineEngine.normalizeOrder(prevSc.frames).lastOrNull()
     } else null
-    val ghostNextScene = if (state.onionSkinEnabled && !state.isPlaying && nextFrame == null && activeSceneIndex >= 0 && activeSceneIndex < orderedScenes.lastIndex) {
+    val ghostNextScene = if (
+        !state.isStaticProject &&
+        state.onionSkinEnabled &&
+        !state.isPlaying &&
+        nextFrame == null &&
+        activeSceneIndex >= 0 &&
+        activeSceneIndex < orderedScenes.lastIndex
+    ) {
         val nextSc = orderedScenes[activeSceneIndex + 1]
         nextSc to TimelineEngine.normalizeOrder(nextSc.frames).firstOrNull()
     } else null
@@ -899,26 +911,29 @@ fun StudioCanvas(
                         modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (!state.isStaticProject) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(1.dp)
-                                    .size(28.dp)
-                                    .background(
-                                        color = if (state.onionSkinEnabled) colors.mintSoft else Color.Transparent,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { viewModel.toggleOnionSkin() }
-                                    .testTag("canvas_onion_toggle"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Flip,
-                                    contentDescription = if (state.onionSkinEnabled) "Disable onion skinning" else "Enable onion skinning",
-                                    tint = if (state.onionSkinEnabled) colors.mint else colors.inkSlate.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(15.dp)
+                        Box(
+                            modifier = Modifier
+                                .padding(1.dp)
+                                .size(28.dp)
+                                .background(
+                                    color = if (state.onionSkinEnabled) colors.mintSoft else Color.Transparent,
+                                    shape = CircleShape
                                 )
-                            }
+                                .clickable { viewModel.toggleOnionSkin() }
+                                .testTag("canvas_onion_toggle"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Flip,
+                                contentDescription = when {
+                                    state.isStaticProject && state.onionSkinEnabled -> "Hide previous slide guide"
+                                    state.isStaticProject -> "Reference previous slide (onion skin)"
+                                    state.onionSkinEnabled -> "Disable onion skinning"
+                                    else -> "Enable onion skinning"
+                                },
+                                tint = if (state.onionSkinEnabled) colors.mint else colors.inkSlate.copy(alpha = 0.45f),
+                                modifier = Modifier.size(15.dp)
+                            )
                         }
                         IconButton(
                             onClick = { viewModel.toggleGrid() },

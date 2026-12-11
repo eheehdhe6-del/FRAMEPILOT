@@ -521,7 +521,7 @@ private fun ProjectCard(
                 ) {
                     Text(
                         if (summary.projectType == ProjectType.STATIC_GRAPHIC) {
-                            "Static · ${summary.canvasWidth}×${summary.canvasHeight}"
+                            "Static · ${summary.sceneCount} slide(s) · ${summary.canvasWidth}×${summary.canvasHeight}"
                         } else {
                             "${summary.fps} FPS · ${summary.totalFrames} cel(s)"
                         },
@@ -550,7 +550,7 @@ private fun ProjectCard(
                     val sec = summary.totalDurationMs / 1000f
                     Text(
                         if (summary.projectType == ProjectType.STATIC_GRAPHIC) {
-                            "Static Graphic · Layout & Markup"
+                            "Static Deck · ${summary.sceneCount} slide(s)"
                         } else {
                             "${summary.sceneCount} scene(s) · ${String.format("%.1fs", sec)}"
                         },

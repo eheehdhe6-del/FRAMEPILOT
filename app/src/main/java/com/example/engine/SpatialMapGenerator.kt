@@ -52,7 +52,8 @@ object SpatialMapGenerator {
     fun collectWarnings(project: FramePilotProject): List<MissingInfoWarning> {
         val warnings = mutableListOf<MissingInfoWarning>()
         project.scenes.sortedBy { it.orderIndex }.forEachIndexed { sIdx, scene ->
-            val sceneTag = "Scene ${sIdx + 1} (${scene.name})"
+            val unitLabel = if (project.isStaticGraphic) "Slide" else "Scene"
+            val sceneTag = "$unitLabel ${sIdx + 1} (${scene.name})"
             if (scene.background.environmentDescription.isBlank() &&
                 scene.background.elementsDescription.isEmpty()
             ) {
@@ -129,10 +130,12 @@ object SpatialMapGenerator {
 
         sb.appendLine("- **Project**: ${project.name} (`${project.id}`)")
         if (project.isStaticGraphic) {
-            sb.appendLine("- **Deliverable Type**: **STATIC GRAPHIC / LAYOUT DESIGN DIRECTION (Single-frame — NOT a video, reel, or animation)**")
-            sb.appendLine("- **Mode**: Single-Frame Static Graphic / Quick Sketch")
+            sb.appendLine("- **Deliverable Type**: **MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT a video, reel, or animation)**")
+            sb.appendLine("- **Mode**: Multi-Slide Static Graphic / Quick Sketch")
+            sb.appendLine("- **Slide ID**: `${scene.id}` (Slide #${scene.orderIndex + 1} of ${project.scenes.size})")
+        } else {
+            sb.appendLine("- **Scene ID**: `${scene.id}` (Order #${scene.orderIndex + 1})")
         }
-        sb.appendLine("- **Scene ID**: `${scene.id}` (Order #${scene.orderIndex + 1})")
         sb.appendLine("- **Canvas Dimensions**: ${w}px × ${h}px (Aspect Ratio: ${project.aspectRatioLabel})")
         if (!project.isStaticGraphic) {
             sb.appendLine("- **Frame Rate**: ${project.fps} FPS | **Effective Duration**: ${scene.effectiveDurationMs(project.fps)} ms")
@@ -598,7 +601,7 @@ object SpatialMapGenerator {
         val h = project.canvasHeight
         appendLine("## Simple AI Quick-Read Summary (Easy Read for Any Model)")
         if (project.isStaticGraphic) {
-            appendLine("- **Goal**: Build **1 single static image / layout** (NOT a video or animation) sized **${w}×${h} px** (${project.aspectRatioLabel}).")
+            appendLine("- **Goal**: Build **Slide #${scene.orderIndex + 1} of ${project.scenes.size}** (`${scene.name}`) — an independent static artboard/page (NOT a video or animation) sized **${w}×${h} px** (${project.aspectRatioLabel}).")
         } else {
             val durSec = String.format(Locale.US, "%.1f", scene.effectiveDurationMs(project.fps) / 1000f)
             appendLine("- **Goal**: Build Scene #${scene.orderIndex + 1} (`${scene.name}`), a **${durSec}s animation** (${project.fps} FPS) sized **${w}×${h} px** (${project.aspectRatioLabel}).")
@@ -660,7 +663,7 @@ object SpatialMapGenerator {
         appendLine("  1. Create a `${w}×${h}px` canvas (`0%, 0%` = top-left) with the background above.")
         appendLine("  2. Draw/place items 1..${visibleLayers.size.coerceAtLeast(1)} in order from back to front using the `% across / % down` places above (exact coordinates are in Section 3).")
         if (project.isStaticGraphic) {
-            appendLine("  3. Output ONE single static image or layout — do NOT create video frames or animation loops.")
+            appendLine("  3. Output a static graphic layout/artboard for this slide — do NOT create video frames or animation loops.")
         } else {
             appendLine("  3. Apply the movements, frame timings, and camera zoom/pan listed below.")
         }

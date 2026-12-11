@@ -279,6 +279,10 @@ data class Layer(
         if (effectiveIsStatic) return false
         return onionSkinEnabled ?: (activeLayerId == null || id == activeLayerId)
     }
+
+    fun effectiveOnionSkinEnabledForStatic(activeLayerId: String?): Boolean {
+        return onionSkinEnabled ?: (activeLayerId == null || id == activeLayerId)
+    }
 }
 
 @JsonClass(generateAdapter = true)

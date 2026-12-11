@@ -58,38 +58,51 @@ object PackageExporter {
         val projectJson = ProjectSerializer.toJson(normalized)
         val warnings = SpatialMapGenerator.collectWarnings(normalized)
 
-        files["project.json"] = projectJson
-        files["project-schema.json"] = buildSchemaJson(normalized)
-        files["README.md"] = buildReadme(normalized, effectiveOptions)
-        files["START-HERE.md"] = buildStartHere(normalized, warnings.size, effectiveOptions)
-        files["OPENCODE-PROMPT.md"] = buildOpenCodePrompt(normalized, warnings, effectiveOptions)
         if (normalized.isStaticGraphic) {
+            val slidesDeckJson = buildSlidesDeckJson(normalized, effectiveOptions)
+            val openCodePrompt = buildOpenCodePrompt(normalized, warnings, effectiveOptions, embeddedDeckJson = slidesDeckJson)
+            files["OPENCODE-PROMPT.md"] = openCodePrompt
+            files["slides-deck.json"] = slidesDeckJson
             files["design-brief.md"] = buildStaticDesignBrief(normalized)
+            files["sketches/spatial-map.md"] = buildAllSpatialMaps(normalized, effectiveOptions)
+            files["layers/layers-catalogue.md"] = buildLayersCatalogue(normalized)
+            files["project.json"] = projectJson
+            files["project-schema.json"] = buildSchemaJson(normalized)
+            files["README.md"] = buildReadme(normalized, effectiveOptions)
+            files["START-HERE.md"] = buildStartHere(normalized, warnings.size, effectiveOptions)
+            files["accessibility/missing-info-warnings.md"] = buildWarningsMarkdown(warnings)
+            files["skills/opencode-implementation-guide.md"] = buildOpenCodeSkillGuide(normalized, effectiveOptions)
+
+            normalized.scenes.sortedBy { it.orderIndex }.forEachIndexed { idx, scene ->
+                val num = idx + 1
+                files["assets/slide_${num}_${scene.id}.svg"] = buildSceneSvg(normalized, scene)
+            }
         } else {
+            files["project.json"] = projectJson
+            files["project-schema.json"] = buildSchemaJson(normalized)
+            files["README.md"] = buildReadme(normalized, effectiveOptions)
+            files["START-HERE.md"] = buildStartHere(normalized, warnings.size, effectiveOptions)
+            files["OPENCODE-PROMPT.md"] = buildOpenCodePrompt(normalized, warnings, effectiveOptions)
             files["creative-direction.md"] = buildCreativeDirection(normalized)
             files["animation-plan.md"] = buildAnimationPlan(normalized)
-        }
-        files["sketches/spatial-map.md"] = buildAllSpatialMaps(normalized, effectiveOptions)
-        if (!normalized.isStaticGraphic) {
+            files["sketches/spatial-map.md"] = buildAllSpatialMaps(normalized, effectiveOptions)
             files["frames/frames-sequence.md"] = buildAllFramesMarkdown(normalized)
-        }
-        files["layers/layers-catalogue.md"] = buildLayersCatalogue(normalized)
-        if (!normalized.isStaticGraphic) {
+            files["layers/layers-catalogue.md"] = buildLayersCatalogue(normalized)
             files["motion/motion-specs.md"] = buildMotionSpecs(normalized)
-        }
-        files["accessibility/missing-info-warnings.md"] = buildWarningsMarkdown(warnings)
-        files["skills/opencode-implementation-guide.md"] = buildOpenCodeSkillGuide(normalized, effectiveOptions)
+            files["accessibility/missing-info-warnings.md"] = buildWarningsMarkdown(warnings)
+            files["skills/opencode-implementation-guide.md"] = buildOpenCodeSkillGuide(normalized, effectiveOptions)
 
-        normalized.scenes.sortedBy { it.orderIndex }.forEachIndexed { idx, scene ->
-            val num = idx + 1
-            files["scenes/scene_${num}_${scene.id}.md"] = SpatialMapGenerator.generateSceneSpatialMap(
-                project = normalized,
-                scene = scene,
-                sketchAsDirectionOnly = effectiveOptions.sketchAsDirectionOnly,
-                externalStyleGuideNote = cleanStyleNote
-            )
-            files["scenes/scene_${num}_${scene.id}.json"] = ProjectSerializer.moshi.adapter(Scene::class.java).indent("  ").toJson(scene)
-            files["assets/scene_${num}_${scene.id}.svg"] = buildSceneSvg(normalized, scene)
+            normalized.scenes.sortedBy { it.orderIndex }.forEachIndexed { idx, scene ->
+                val num = idx + 1
+                files["scenes/scene_${num}_${scene.id}.md"] = SpatialMapGenerator.generateSceneSpatialMap(
+                    project = normalized,
+                    scene = scene,
+                    sketchAsDirectionOnly = effectiveOptions.sketchAsDirectionOnly,
+                    externalStyleGuideNote = cleanStyleNote
+                )
+                files["scenes/scene_${num}_${scene.id}.json"] = ProjectSerializer.moshi.adapter(Scene::class.java).indent("  ").toJson(scene)
+                files["assets/scene_${num}_${scene.id}.svg"] = buildSceneSvg(normalized, scene)
+            }
         }
 
         files["package-manifest.json"] = buildManifestJson(normalized, files.keys.toList(), effectiveOptions)
@@ -117,24 +130,27 @@ object PackageExporter {
     }
 
     private fun buildReadme(project: FramePilotProject, options: ExportOptions): String = buildString {
-        appendLine("# ${project.name} — FramePilot ${if (project.isStaticGraphic) "Static Graphic Direction" else "Production"} Package")
+        appendLine("# ${project.name} — FramePilot ${if (project.isStaticGraphic) "Multi-Slide Static Graphic Direction" else "Production"} Package")
         appendLine()
         if (project.isStaticGraphic) {
-            appendLine("This canonical FramePilot package contains exact static layout geometry, imported base image references, palette, 2D ASCII spatial maps, and semantic annotations so text-only AI coding agents (such as OpenCode) can immediately build the final static graphic, poster, edited image, or email layout—**NOT a video or animation**.")
+            appendLine("This canonical FramePilot package bundles all **${project.scenes.size} static slide(s)** into one unified output (`OPENCODE-PROMPT.md` + `slides-deck.json`) with exact layout geometry, imported base image references, palette, 2D ASCII spatial maps, and semantic annotations so text-only AI coding agents (such as OpenCode) can build the entire multi-page static deck in one pass—**NOT a video or animation**.")
         } else {
             appendLine("This canonical FramePilot package contains complete geometric, structural, semantic, and timing instructions for text-only AI coding agents (such as OpenCode) and supports lossless re-import into FramePilot.")
         }
         appendLine()
         appendLine("## Project Overview")
         appendLine("- **Project ID**: `${project.id}`")
-        appendLine("- **Deliverable Type**: " + if (project.isStaticGraphic) "**STATIC GRAPHIC / LAYOUT DIRECTION (Single-frame — NOT a video, reel, or animation)**" else "Animation / Reel")
+        appendLine("- **Deliverable Type**: " + if (project.isStaticGraphic) "**MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT a video, reel, or animation)**" else "Animation / Reel")
         appendLine("- **Schema Version**: `$CURRENT_SCHEMA_VERSION`")
         appendLine("- **Canvas**: ${project.canvasWidth} × ${project.canvasHeight} px (${project.aspectRatioLabel})")
         if (!project.isStaticGraphic) {
             appendLine("- **Frame Rate**: ${project.fps} FPS")
             appendLine("- **Scenes**: ${project.scenes.size} | **Total Duration**: ${project.totalDurationMs} ms")
-        } else if (project.creativeBrief.isNotBlank()) {
-            appendLine("- **Design Brief**: ${project.creativeBrief}")
+        } else {
+            appendLine("- **Slides**: ${project.scenes.size} ordered static artboard(s)")
+            if (project.creativeBrief.isNotBlank()) {
+                appendLine("- **Design Brief**: ${project.creativeBrief}")
+            }
         }
         appendLine("- **Coordinate Convention**: Origin `(0, 0)` at top-left, `+X` right, `+Y` down.")
         appendLine(
@@ -154,11 +170,14 @@ object PackageExporter {
         appendLine()
         appendLine("## Package Contents")
         appendLine("- `START-HERE.md` — Reading order for humans and AI coding agents")
-        appendLine("- `OPENCODE-PROMPT.md` — Ready-to-paste prompt with complete ${if (project.isStaticGraphic) "static layout, image, and coordinate" else "scene, coordinate, and motion"} context")
+        appendLine("- `OPENCODE-PROMPT.md` — Ready-to-paste unified prompt with complete ${if (project.isStaticGraphic) "multi-slide layout, image, coordinate, and embedded `slides-deck.json` context" else "scene, coordinate, and motion"} context")
+        if (project.isStaticGraphic) {
+            appendLine("- `slides-deck.json` — Single combined JSON deck spec with an ordered `slides` array (layers, strokes, coordinates, notes per slide)")
+        }
         appendLine("- `project.json` — Lossless canonical FramePilot v$CURRENT_SCHEMA_VERSION project data")
         appendLine("- `project-schema.json` — Field definitions and coordinate convention")
         if (project.isStaticGraphic) {
-            appendLine("- `design-brief.md` — Static graphic dimensions, deliverable brief, palette, base image & layout notes")
+            appendLine("- `design-brief.md` — Static deck dimensions, deliverable brief, palette, base images & slide notes")
         } else {
             appendLine("- `creative-direction.md` — Reel/Short plan, voiceover, captions, music, and SFX")
             appendLine("- `animation-plan.md` — Unified timeline across backgrounds, characters, frames, motion, text, and camera")
@@ -172,16 +191,16 @@ object PackageExporter {
             appendLine("- `motion/motion-specs.md` — Orbits, paths, keyframes, easing, morphs, particles & camera")
         }
         appendLine("- `accessibility/missing-info-warnings.md` — Honest list of unlabelled items")
-        appendLine("- `assets/*.svg` — Full vector SVG canvas snapshot (shapes, smoothed strokes, text, gradients)")
+        appendLine("- `assets/*.svg` — Full vector SVG canvas snapshots (shapes, smoothed strokes, text, gradients)")
     }
 
     private fun buildStartHere(project: FramePilotProject, warningCount: Int, options: ExportOptions): String = buildString {
         appendLine("# START HERE — OpenCode & AI Agent Reading Order")
         appendLine()
         if (project.isStaticGraphic) {
-            appendLine("You do **NOT** need vision or image-reading capabilities to see or build this static graphic design.")
+            appendLine("You do **NOT** need vision or image-reading capabilities to see or build this multi-page static graphic deck.")
             appendLine()
-            appendLine("> **DELIVERABLE TYPE = STATIC GRAPHIC (NOT A VIDEO / REEL / ANIMATION)**: Output a single-frame static visual design, poster, image edit, or email/web layout at exact dimensions **${project.canvasWidth}×${project.canvasHeight}px**. Do **NOT** generate a video, FPS loop, timeline, or multi-frame animation.")
+            appendLine("> **DELIVERABLE TYPE = MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT A VIDEO / REEL / ANIMATION)**: Output **${project.scenes.size} independent static visual artboard(s)/slide(s)** at exact dimensions **${project.canvasWidth}×${project.canvasHeight}px**. Do **NOT** generate a video, FPS loop, timeline, or frame-by-frame animation.")
             appendLine()
         } else {
             appendLine("You do **NOT** need vision or image-reading capabilities to see or build this animation.")
@@ -200,10 +219,10 @@ object PackageExporter {
         }
         appendLine("## Quick 4-Step Guide (Works for Any AI Model)")
         if (project.isStaticGraphic) {
-            appendLine("- **Step 1**: You are creating **1 static image/design** (`${project.canvasWidth}×${project.canvasHeight}px`) — NOT a video.")
-            appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` starting from the **Simple AI Quick-Read Summary** at the top.")
-            appendLine("- **Step 3**: Place layers from back to front using the `% across / % down` positions (0%,0% = top-left).")
-            appendLine("- **Step 4**: Use `design-brief.md`, `sketches/spatial-map.md`, `assets/*.svg`, or `project.json` if you need extra details.")
+            appendLine("- **Step 1**: You are creating a **${project.scenes.size}-page static graphic/slide deck** (`${project.canvasWidth}×${project.canvasHeight}px` per slide) — NOT a video.")
+            appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` or parse `slides-deck.json` — both contain the entire ordered `slides` array in one place.")
+            appendLine("- **Step 3**: For each slide, place layers from back to front using the `% across / % down` positions (0%,0% = top-left).")
+            appendLine("- **Step 4**: Use `design-brief.md`, `sketches/spatial-map.md`, `assets/slide_*.svg`, or `project.json` if you need extra details.")
         } else {
             appendLine("- **Step 1**: You are creating an **animation/reel** (`${project.canvasWidth}×${project.canvasHeight}px`, ${project.fps} FPS, ${project.totalDurationMs} ms).")
             appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` starting from the **Simple AI Quick-Read Summary** at the top.")
@@ -212,10 +231,10 @@ object PackageExporter {
         }
         appendLine()
         if (project.isStaticGraphic) {
-            appendLine("1. Read `OPENCODE-PROMPT.md` for the self-contained 2D Visual ASCII Canvas Render, exact pixel dimensions, imported base image info, palette, Z-ordered layers, shapes, arrows, text, and stroke markup.")
-            appendLine("2. Inspect `design-brief.md` for the static deliverable goal, custom dimensions, and layout notes.")
+            appendLine("1. Read `OPENCODE-PROMPT.md` (or parse `slides-deck.json`) for the unified multi-slide 2D Visual ASCII Renders, exact pixel dimensions, imported base images, palettes, Z-ordered layers, shapes, text, stroke markups, and slide notes.")
+            appendLine("2. Inspect `design-brief.md` for the deck brief, custom dimensions, and slide summaries.")
             appendLine("3. Read `sketches/spatial-map.md` and `layers/layers-catalogue.md` for full depth hierarchy and exact normalized/pixel geometry.")
-            appendLine("4. Parse `project.json` or `assets/*.svg` programmatically if generating HTML/CSS, SVG, Canvas, Email HTML, or Compose code directly from geometry.")
+            appendLine("4. Parse `slides-deck.json`, `project.json`, or `assets/slide_*.svg` programmatically if generating HTML/CSS, Slide Deck UI, SVG, Canvas, Email HTML, or Compose code directly from geometry.")
         } else {
             appendLine("1. Read `OPENCODE-PROMPT.md` for the self-contained 2D Visual ASCII Canvas Render, palette, exact geometry, stroke traces, poses, cels, and motion plan.")
             appendLine("2. Inspect `creative-direction.md` for Reel timing, voiceover, captions, and audio cues.")
@@ -230,15 +249,18 @@ object PackageExporter {
     private fun buildOpenCodePrompt(
         project: FramePilotProject,
         warnings: List<com.example.engine.MissingInfoWarning>,
-        options: ExportOptions
+        options: ExportOptions,
+        embeddedDeckJson: String? = null
     ): String = buildString {
-        appendLine("# OpenCode ${if (project.isStaticGraphic) "Static Graphic Direction" else "Production"} Prompt — ${project.name}")
+        val orderedScenes = project.scenes.sortedBy { it.orderIndex }
+        appendLine("# OpenCode ${if (project.isStaticGraphic) "Multi-Slide Static Graphic Direction" else "Production"} Prompt — ${project.name}")
         appendLine()
         if (project.isStaticGraphic) {
-            appendLine("## DELIVERABLE TYPE: SINGLE-FRAME STATIC GRAPHIC / LAYOUT DIRECTION (NOT A VIDEO)")
+            appendLine("## DELIVERABLE TYPE: MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT A VIDEO)")
             appendLine("> **CRITICAL OUTPUT INSTRUCTION FOR OPENCODE**:")
-            appendLine("> - **Single-Frame Static Output Only**: This package specifies a **static graphic design, poster, social graphic, edited image markup, or email layout**—**NOT a video, reel, timeline, or frame-by-frame animation**.")
-            appendLine("> - **Exact Canvas Dimensions**: Build/render a single static deliverable sized to **${project.canvasWidth}×${project.canvasHeight}px** (`${project.aspectRatioLabel}`).")
+            appendLine("> - **Multi-Page Static Artboards Only**: This unified export specifies a **${orderedScenes.size}-slide static graphic deck** (posters, carousel slides, social graphics, edited image markups, or email layouts)—**NOT a video, reel, FPS playback, or frame-by-frame animation**.")
+            appendLine("> - **Exact Canvas Dimensions**: Render each slide sized to **${project.canvasWidth}×${project.canvasHeight}px** (`${project.aspectRatioLabel}`).")
+            appendLine("> - **All Slides Combined in One Deck**: Process the ordered `slides` (`1..${orderedScenes.size}`) in one go below (including the unified `slides-deck.json` specification at the bottom).")
             appendLine("> - **Do NOT invent video timelines, FPS playback, or keyframed motion**.")
             appendLine()
         }
@@ -263,10 +285,11 @@ object PackageExporter {
             appendLine()
         }
         if (project.isStaticGraphic) {
-            appendLine("> **Zero-Vision Complete Visual Specification**: Gives text-only AI models (including OpenCode) exact sight of the static layout using an aspect-accurate 2D Visual ASCII Canvas Render, base image/color backdrop metadata, extracted palette, geometric shapes, arrows, text placements, and polyline stroke markups.")
+            appendLine("> **Zero-Vision Complete Multi-Slide Specification**: Gives text-only AI models (including OpenCode) exact sight of all **${orderedScenes.size} slide(s)** in one combined deck using aspect-accurate 2D Visual ASCII Renders, base image/color backdrops, extracted palettes, geometric shapes, text placements, polyline stroke markups, and a complete unified `slides-deck.json` payload.")
             appendLine()
-            appendLine("- **Deliverable Type**: Static Graphic / Layout Design Direction (Single-Frame, NOT a video)")
-            appendLine("- **Target Output Size**: ${project.canvasWidth}×${project.canvasHeight}px (${project.aspectRatioLabel})")
+            appendLine("- **Deliverable Type**: Multi-Page Static Graphic / Slide Deck (NOT a video)")
+            appendLine("- **Slide Count**: ${orderedScenes.size} ordered slide(s)")
+            appendLine("- **Target Slide Size**: ${project.canvasWidth}×${project.canvasHeight}px (${project.aspectRatioLabel})")
         } else {
             appendLine("> **Zero-Vision Complete Visual Specification**: This self-contained prompt gives text-only AI models (including OpenCode) exact sight of everything drawn on the canvas using an aspect-accurate 2D Visual ASCII Canvas Render, extracted color palette, geometric shape classifications, simplified polyline coordinates, vector shapes, 2D skeleton joints, frame-by-frame cels, and motion/camera specs.")
             appendLine()
@@ -278,13 +301,13 @@ object PackageExporter {
             appendLine("- **Creator Brief**: ${project.creativeBrief}")
         }
         appendLine()
-        project.scenes.sortedBy { it.orderIndex }.forEachIndexed { idx, scene ->
+        orderedScenes.forEachIndexed { idx, scene ->
             val orderedLayers = scene.orderedLayers()
             val orderedFrames = TimelineEngine.normalizeOrder(scene.frames)
             val firstFrame = orderedFrames.firstOrNull()
 
             if (project.isStaticGraphic) {
-                appendLine("## Layout Canvas: ${scene.name} (${project.canvasWidth}×${project.canvasHeight}px)")
+                appendLine("## Slide ${idx + 1} of ${orderedScenes.size}: ${scene.name} (${project.canvasWidth}×${project.canvasHeight}px)")
             } else {
                 appendLine("## Scene ${idx + 1}: ${scene.name} (${scene.effectiveDurationMs(project.fps)} ms)")
             }
@@ -457,17 +480,28 @@ object PackageExporter {
             warnings.take(10).forEach { w ->
                 appendLine("- [${w.severity}] ${w.targetName}: ${w.message}")
             }
+            appendLine()
+        }
+        if (project.isStaticGraphic) {
+            val deckJson = embeddedDeckJson ?: buildSlidesDeckJson(project, options)
+            appendLine("## Unified Multi-Slide Deck JSON Specification (`slides-deck.json`)")
+            appendLine("```json")
+            appendLine(deckJson)
+            appendLine("```")
         }
     }
 
     private fun buildStaticDesignBrief(project: FramePilotProject): String = buildString {
-        val scene = project.scenes.sortedBy { it.orderIndex }.firstOrNull()
-        appendLine("# Static Graphic Design Brief — ${project.name}")
+        val orderedSlides = project.scenes.sortedBy { it.orderIndex }
+        appendLine("# Static Graphic Deck Brief — ${project.name}")
         appendLine()
-        appendLine("- **Deliverable Type**: **STATIC GRAPHIC / LAYOUT DESIGN DIRECTION (Single-frame — NOT a video, reel, or animation)**")
-        appendLine("- **Target Output Dimensions**: `${project.canvasWidth} × ${project.canvasHeight} px` (${project.aspectRatioLabel})")
+        appendLine("- **Deliverable Type**: **MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT a video, reel, or animation)**")
+        appendLine("- **Total Slides**: ${orderedSlides.size} ordered slide(s)")
+        appendLine("- **Target Slide Dimensions**: `${project.canvasWidth} × ${project.canvasHeight} px` (${project.aspectRatioLabel})")
         appendLine("- **Design Goal / Creator Brief**: ${project.creativeBrief.ifBlank { "(none specified — infer hierarchy from spatial map and layer labels)" }}")
-        if (scene != null) {
+        appendLine()
+        orderedSlides.forEachIndexed { idx, scene ->
+            appendLine("## Slide ${idx + 1}: ${scene.name} (`${scene.id}`)")
             appendLine("- **Backdrop**: ${scene.background.type.label} (`${scene.background.primaryColorHex}`" +
                 if (scene.background.type == BackgroundType.GRADIENT) " -> `${scene.background.secondaryColorHex}`)" else ")")
             if (!scene.background.imageUri.isNullOrBlank()) {
@@ -483,11 +517,11 @@ object PackageExporter {
             if (palette.isNotEmpty()) {
                 appendLine("- **Palette Swatches**: ${palette.joinToString(", ") { "`$it`" }}")
             }
-            appendLine()
-            appendLine("## Composition Layers (${scene.layers.size})")
+            appendLine("- **Composition Layers (${scene.layers.size})**:")
             scene.orderedLayers().forEachIndexed { z, layer ->
-                appendLine("- **Z=$z `${layer.name}`** [${layer.category.label}] — label: `${layer.semantic.displayLabel("unlabelled")}` (${layer.sceneShapes.size} shape(s), ${layer.sceneTexts.size} text(s), ${layer.sceneStrokes.size} stroke(s))")
+                appendLine("  - **Z=$z `${layer.name}`** [${layer.category.label}] — label: `${layer.semantic.displayLabel("unlabelled")}` (${layer.sceneShapes.size} shape(s), ${layer.sceneTexts.size} text(s), ${layer.sceneStrokes.size} stroke(s))")
             }
+            appendLine()
         }
     }
 
@@ -606,8 +640,9 @@ object PackageExporter {
     private fun buildLayersCatalogue(project: FramePilotProject): String = buildString {
         appendLine("# Layers & Depth Catalogue — ${project.name}")
         appendLine()
+        val unitLabel = if (project.isStaticGraphic) "Slide" else "Scene"
         project.scenes.sortedBy { it.orderIndex }.forEachIndexed { sIdx, scene ->
-            appendLine("## Scene ${sIdx + 1}: ${scene.name}")
+            appendLine("## $unitLabel ${sIdx + 1}: ${scene.name}")
             scene.orderedLayers().forEachIndexed { z, layer ->
                 val timingNote = if (project.isStaticGraphic) "" else if (layer.effectiveIsStatic) {
                     ", timing=static(holdFrames=${layer.holdFrames})"
@@ -841,12 +876,13 @@ object PackageExporter {
     private fun buildOpenCodeSkillGuide(project: FramePilotProject, options: ExportOptions): String = buildString {
         appendLine("# OpenCode Implementation Guide for FramePilot Packages")
         appendLine()
-        appendLine("1. Parse `project.json` as the single source of truth.")
         if (project.isStaticGraphic) {
-            appendLine("2. Deliverable is a **SINGLE-FRAME STATIC GRAPHIC** (`projectType == \"STATIC_GRAPHIC\"`, ${project.canvasWidth}×${project.canvasHeight}px)—**do NOT build a video, reel, or animation timeline**.")
-            appendLine("3. Render `layers` sorted by `orderIndex` ascending (0 = back) on top of `scene.background` (including any `imageUri` base image) using top-left `(0, 0)` coordinates with `+X` right and `+Y` down.")
-            appendLine("4. Export or code the final static graphic layout (HTML/CSS, Email HTML, SVG, Canvas, Compose, or PNG) matching `${project.canvasWidth}×${project.canvasHeight}px`.")
+            appendLine("1. Parse `slides-deck.json` (or the embedded JSON inside `OPENCODE-PROMPT.md`) as the primary unified deck specification (`project.json` preserves FramePilot re-import state).")
+            appendLine("2. Deliverable is a **MULTI-PAGE STATIC GRAPHIC DECK** (`projectType == \"STATIC_GRAPHIC\"`, ${project.scenes.size} slide(s), ${project.canvasWidth}×${project.canvasHeight}px each)—**do NOT build a video, reel, or animation timeline**.")
+            appendLine("3. Iterate through `slides` in `orderIndex` ascending (`1..${project.scenes.size}`); within each slide render `layers` sorted by `zIndex` ascending (0 = back) on top of `background` (including any `imageUri` base image) using top-left `(0, 0)` coordinates with `+X` right and `+Y` down.")
+            appendLine("4. Export or code all static slides/pages (HTML/CSS, React/Deck, Email HTML, SVG, Canvas, or Compose) matching `${project.canvasWidth}×${project.canvasHeight}px`.")
         } else {
+            appendLine("1. Parse `project.json` as the single source of truth.")
             appendLine("2. Render scenes in `orderIndex` order; within each scene render `layers` sorted by `orderIndex` ascending (0 = back).")
             appendLine("3. Use top-left `(0, 0)` coordinates with `+X` right and `+Y` down.")
             appendLine("4. Evaluate each layer's timing independently by `layerId`: static layers hold for `holdFrames` (or the entire scene if `0`), while animated layers hold each cel for `layerExposures[layerId] ?: exposureFrames` ticks and clear automatically once their hold ends.")
@@ -862,19 +898,176 @@ object PackageExporter {
         }
     }
 
-    private val anyMapAdapter = ProjectSerializer.moshi.adapter<Map<String, Any>>(
+    private val anyMapAdapter = ProjectSerializer.moshi.adapter<Map<String, Any?>>(
         Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
     ).indent("  ")
 
+    private fun buildSlidesDeckJson(project: FramePilotProject, options: ExportOptions): String {
+        val w = project.canvasWidth.coerceAtLeast(1)
+        val h = project.canvasHeight.coerceAtLeast(1)
+        val orderedSlides = project.scenes.sortedBy { it.orderIndex }
+
+        val slideMaps = orderedSlides.mapIndexed { idx, scene ->
+            val orderedLayers = scene.orderedLayers()
+            val firstFrame = TimelineEngine.normalizeOrder(scene.frames).firstOrNull()
+            val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
+            val ascii = SpatialMapGenerator.buildVisualAsciiCanvas(w, h, orderedLayers, firstFrame, tick1States)
+
+            val layerMaps = orderedLayers.mapIndexed { zIdx, layer ->
+                val allShapes = layer.sceneShapes + firstFrame?.layerShapes?.get(layer.id).orEmpty()
+                val allStrokes = layer.sceneStrokes + firstFrame?.layerDrawings?.get(layer.id).orEmpty()
+                val bbox = SpatialMapGenerator.computeLayerBounds(layer, w, h, emptyMap(), firstFrame)
+                linkedMapOf<String, Any?>(
+                    "zIndex" to zIdx,
+                    "layerId" to layer.id,
+                    "name" to layer.name,
+                    "category" to layer.category.name,
+                    "visible" to layer.visible,
+                    "locked" to layer.locked,
+                    "opacity" to layer.opacity,
+                    "semantic" to linkedMapOf<String, Any?>(
+                        "whatIsIt" to layer.semantic.whatIsIt,
+                        "represents" to layer.semantic.represents,
+                        "roleInDesign" to layer.semantic.whatIsItDoing,
+                        "whereLocated" to layer.semantic.whereLocated,
+                        "inFrontOf" to layer.semantic.inFrontOf,
+                        "behind" to layer.semantic.behind,
+                        "displayLabel" to layer.semantic.displayLabel("unlabelled")
+                    ),
+                    "boundingBox" to bbox?.let { b ->
+                        linkedMapOf<String, Any?>(
+                            "minX" to b.minX,
+                            "minY" to b.minY,
+                            "maxX" to b.maxX,
+                            "maxY" to b.maxY,
+                            "centerX" to b.centerX,
+                            "centerY" to b.centerY,
+                            "normMinX" to b.minX / w,
+                            "normMinY" to b.minY / h,
+                            "normMaxX" to b.maxX / w,
+                            "normMaxY" to b.maxY / h
+                        )
+                    },
+                    "shapes" to allShapes.map { s ->
+                        linkedMapOf<String, Any?>(
+                            "id" to s.id,
+                            "shapeType" to s.shapeType.name,
+                            "x" to s.x,
+                            "y" to s.y,
+                            "width" to s.width,
+                            "height" to s.height,
+                            "normX" to s.x / w,
+                            "normY" to s.y / h,
+                            "normWidth" to s.width / w,
+                            "normHeight" to s.height / h,
+                            "rotationDeg" to s.rotationDeg,
+                            "strokeColorHex" to s.strokeColorHex,
+                            "strokeWidth" to s.strokeWidth,
+                            "filled" to s.filled,
+                            "fillColorHex" to s.fillColorHex,
+                            "opacity" to s.opacity,
+                            "label" to s.semantic.displayLabel("unlabelled")
+                        )
+                    },
+                    "strokes" to allStrokes.map { st ->
+                        linkedMapOf<String, Any?>(
+                            "id" to st.id,
+                            "tool" to st.tool.name,
+                            "colorHex" to st.colorHex,
+                            "strokeWidth" to st.strokeWidth,
+                            "opacity" to st.opacity,
+                            "isFilledLoop" to st.isFilledLoop,
+                            "fillColorHex" to st.fillColorHex,
+                            "label" to (st.semanticLabel?.takeIf { it.isNotBlank() } ?: "unlabelled"),
+                            "pointCount" to st.points.size,
+                            "points" to st.points.map { p ->
+                                linkedMapOf<String, Any?>(
+                                    "x" to p.x,
+                                    "y" to p.y,
+                                    "normX" to (p.x / w),
+                                    "normY" to (p.y / h),
+                                    "pressure" to p.pressure
+                                )
+                            }
+                        )
+                    },
+                    "texts" to layer.sceneTexts.map { tx ->
+                        linkedMapOf<String, Any?>(
+                            "id" to tx.id,
+                            "text" to tx.text,
+                            "x" to tx.x,
+                            "y" to tx.y,
+                            "normX" to (tx.x / w),
+                            "normY" to (tx.y / h),
+                            "fontSizeSp" to tx.fontSizeSp,
+                            "rotationDeg" to tx.rotationDeg,
+                            "colorHex" to tx.colorHex,
+                            "opacity" to tx.opacity,
+                            "label" to tx.semantic.displayLabel("unlabelled")
+                        )
+                    }
+                )
+            }
+
+            val combinedNotes = buildList {
+                if (scene.notes.isNotBlank()) add(scene.notes.trim())
+                val frameNote = firstFrame?.note?.trim().orEmpty()
+                if (frameNote.isNotBlank() && frameNote != "Static layout slide" && frameNote != scene.notes.trim()) {
+                    add(frameNote)
+                }
+            }.joinToString(" | ")
+            linkedMapOf<String, Any?>(
+                "slideNumber" to (idx + 1),
+                "orderIndex" to idx,
+                "slideId" to scene.id,
+                "name" to scene.name,
+                "notes" to combinedNotes,
+                "background" to linkedMapOf<String, Any?>(
+                    "type" to scene.background.type.name,
+                    "primaryColorHex" to scene.background.primaryColorHex,
+                    "secondaryColorHex" to scene.background.secondaryColorHex,
+                    "gradientAngleDeg" to scene.background.gradientAngleDeg,
+                    "imageUri" to scene.background.imageUri,
+                    "textureNote" to scene.background.textureNote,
+                    "environmentDescription" to scene.background.environmentDescription,
+                    "elementsDescription" to scene.background.elementsDescription
+                ),
+                "palette" to collectScenePalette(scene),
+                "visualAsciiMap" to ascii,
+                "layers" to layerMaps
+            )
+        }
+
+        val deckMap = linkedMapOf<String, Any?>(
+            "schema" to "https://framepilot.studio/schemas/static-slides-deck-v1.json",
+            "schemaVersion" to CURRENT_SCHEMA_VERSION,
+            "deliverableType" to "MULTI_PAGE_STATIC_SLIDES",
+            "isAnimated" to false,
+            "projectId" to project.id,
+            "projectName" to project.name,
+            "projectType" to project.projectType.name,
+            "canvasWidth" to project.canvasWidth,
+            "canvasHeight" to project.canvasHeight,
+            "aspectRatio" to project.aspectRatioLabel,
+            "coordinateSystem" to "origin=(0,0) top-left, +X right (0..${project.canvasWidth}, norm 0..1), +Y down (0..${project.canvasHeight}, norm 0..1)",
+            "creativeBrief" to project.creativeBrief,
+            "sketchAsDirectionOnly" to options.sketchAsDirectionOnly,
+            "externalStyleGuideNote" to options.externalStyleGuideNote,
+            "slideCount" to orderedSlides.size,
+            "slides" to slideMaps
+        )
+        return anyMapAdapter.toJson(deckMap)
+    }
+
     private fun buildSchemaJson(project: FramePilotProject): String {
-        val map = linkedMapOf<String, Any>(
+        val map = linkedMapOf<String, Any?>(
             "schema" to "https://framepilot.studio/schemas/project-v2.json",
             "schemaVersion" to CURRENT_SCHEMA_VERSION,
             "projectType" to project.projectType.name,
             "coordinateSystem" to "origin=top-left (0,0), +X=right, +Y=down",
             "requiredRootFields" to listOf("schemaVersion", "id", "name", "projectType", "canvasWidth", "canvasHeight", "scenes"),
             "deliverableRule" to if (project.isStaticGraphic) {
-                "STATIC_GRAPHIC: Single-frame static design layout; ignore FPS, frame exposure holds, motionTracks, and cameraTrack."
+                "STATIC_GRAPHIC: Multi-page static slide deck bundled in slides-deck.json; ignore FPS, frame exposure holds, motionTracks, and cameraTrack."
             } else {
                 "Frames are ordered strictly by ascending orderIndex; visible number = sorted index + 1."
             }
@@ -883,21 +1076,23 @@ object PackageExporter {
     }
 
     private fun buildManifestJson(project: FramePilotProject, fileList: List<String>, options: ExportOptions): String {
-        val map = linkedMapOf<String, Any>(
+        val map = linkedMapOf<String, Any?>(
             "format" to "framepilot-canonical-package",
             "schemaVersion" to CURRENT_SCHEMA_VERSION,
             "projectId" to project.id,
             "projectName" to project.name,
             "projectType" to project.projectType.name,
-            "deliverableType" to if (project.isStaticGraphic) "static_graphic" else "animation",
+            "deliverableType" to if (project.isStaticGraphic) "static_graphic_deck" else "animation",
             "canvasWidth" to project.canvasWidth,
             "canvasHeight" to project.canvasHeight,
             "aspectRatioLabel" to project.aspectRatioLabel
         )
-        if (!project.isStaticGraphic) {
+        if (project.isStaticGraphic) {
+            map["slideCount"] = project.scenes.size
+        } else {
             map["fps"] = project.fps
+            map["sceneCount"] = project.scenes.size
         }
-        map["sceneCount"] = project.scenes.size
         map["sketchAsDirectionOnly"] = options.sketchAsDirectionOnly
         map["externalStyleGuideNote"] = options.externalStyleGuideNote
         map["files"] = fileList

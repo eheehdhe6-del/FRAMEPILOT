@@ -658,11 +658,16 @@ object TimelineEngine {
         activeLayerId: String?,
         globalOnionEnabled: Boolean,
         isPlaying: Boolean = false,
-        layerEval: LayerPlaybackState? = null
+        layerEval: LayerPlaybackState? = null,
+        isStaticProject: Boolean = false
     ): Boolean {
         if (!globalOnionEnabled || isPlaying) return false
         if (!layer.visible || layerEval?.visible == false || layerEval?.hasEndedHold == true) return false
-        return layer.effectiveOnionSkinEnabled(activeLayerId)
+        return if (isStaticProject) {
+            layer.effectiveOnionSkinEnabledForStatic(activeLayerId)
+        } else {
+            layer.effectiveOnionSkinEnabled(activeLayerId)
+        }
     }
 
     fun evaluateSceneLayersAtTick(

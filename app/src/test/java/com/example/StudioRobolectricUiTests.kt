@@ -683,13 +683,18 @@ class StudioRobolectricUiTests {
         }
         composeTestRule.waitForIdle()
 
-        // 2. Verify static Studio UI (dimensions subtitle, brief chip, image import button; no timeline/onion/poses)
-        composeTestRule.onNodeWithTag("studio_static_subtitle", useUnmergedTree = true).assertTextContains("900×1400px", substring = true)
+        // 2. Verify static Studio UI (dimensions subtitle, slide deck bar, onion toggle, image import; NO timeline playback/frames/poses)
+        composeTestRule.onNodeWithTag("studio_static_subtitle", useUnmergedTree = true)
+            .assertTextContains("Slide 1/1", substring = true)
+            .assertTextContains("900×1400px", substring = true)
         composeTestRule.onNodeWithTag("static_dimensions_chip").assertIsDisplayed()
         composeTestRule.onNodeWithTag("studio_import_image_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("slide_deck_panel").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("slide_indicator_pill").assertTextContains("Slide 1/1", substring = true)
+        composeTestRule.onNodeWithTag("canvas_onion_toggle").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("timeline_collapse_toggle").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("canvas_onion_toggle").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("timeline_play_pause").assertDoesNotExist()
         composeTestRule.onNodeWithTag("mode_tab_draw_frames").assertDoesNotExist()
         composeTestRule.onNodeWithTag("studio_pose_editor_pill").assertDoesNotExist()
 
@@ -703,7 +708,27 @@ class StudioRobolectricUiTests {
 
         composeTestRule.onNodeWithTag("studio_static_subtitle", useUnmergedTree = true).assertTextContains("1240×1754px", substring = true)
 
-        // 4. Sketch a stroke over the canvas and verify Static OpenCode Export
+        // 4. Add a second slide, duplicate it, step/reorder slides, toggle previous-slide onion skin, and sketch
+        composeTestRule.onNodeWithTag("slide_add_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("slide_indicator_pill").assertTextContains("Slide 2/2", substring = true)
+
+        composeTestRule.onNodeWithTag("canvas_onion_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Hide previous slide guide").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("slide_duplicate_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("slide_indicator_pill").assertTextContains("Slide 3/3", substring = true)
+
+        composeTestRule.onNodeWithTag("slide_move_left_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("slide_indicator_pill").assertTextContains("Slide 2/3", substring = true)
+
+        composeTestRule.onNodeWithTag("slide_prev_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("slide_indicator_pill").assertTextContains("Slide 1/3", substring = true)
+
         composeTestRule.onNodeWithTag("studio_drawing_canvas").performTouchInput {
             down(androidx.compose.ui.geometry.Offset(width * 0.35f, height * 0.4f))
             moveTo(androidx.compose.ui.geometry.Offset(width * 0.65f, height * 0.55f))
@@ -711,6 +736,7 @@ class StudioRobolectricUiTests {
         }
         composeTestRule.waitForIdle()
 
+        // 5. Verify unified multi-slide OpenCode Export
         composeTestRule.onNodeWithTag("studio_export_button").performClick()
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
             Thread.sleep(50)
@@ -719,9 +745,11 @@ class StudioRobolectricUiTests {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("export_file_content_text")
-            .assertTextContains("SINGLE-FRAME STATIC GRAPHIC", substring = true)
+            .assertTextContains("MULTI-PAGE STATIC GRAPHIC", substring = true)
             .assertTextContains("1240×1754px", substring = true)
             .assertTextContains("Conference Poster Layout", substring = true)
+            .assertTextContains("Slide 2", substring = true)
+        composeTestRule.onNodeWithTag("export_tab_slides-deck.json").assertExists()
         composeTestRule.onNodeWithTag("export_tab_design-brief.md").assertExists()
         composeTestRule.onNodeWithTag("export_tab_animation-plan.md").assertDoesNotExist()
     }

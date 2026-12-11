@@ -487,7 +487,7 @@ fun StudioScreen(
                         }
                     }
 
-                    // Docked 2D Pose Editor OR Collapsible Bottom Timeline & Tracks Workspace
+                    // Docked 2D Pose Editor OR Collapsible Bottom Slide Deck / Timeline & Tracks Workspace
                     if (state.activeSheet == StudioSheet.POSE_EDITOR && !state.isStaticProject) {
                         PoseEditorPanel(
                             state = state,
@@ -495,11 +495,18 @@ fun StudioScreen(
                             onDismiss = { viewModel.closeSheet() },
                             maxPanelHeight = maxPosePanelHeight
                         )
-                    } else if (!state.isCanvasFullscreen && !state.isStaticProject) {
-                        TimelinePanel(
-                            state = state,
-                            viewModel = viewModel
-                        )
+                    } else if (!state.isCanvasFullscreen) {
+                        if (state.isStaticProject) {
+                            SlideDeckPanel(
+                                state = state,
+                                viewModel = viewModel
+                            )
+                        } else {
+                            TimelinePanel(
+                                state = state,
+                                viewModel = viewModel
+                            )
+                        }
                     }
                 }
             }
@@ -647,8 +654,12 @@ private fun StudioTopBar(
                 }
             }
             if (state.isStaticProject) {
+                val orderedSlides = state.project?.scenes?.sortedBy { it.orderIndex }.orEmpty()
+                val slideIdx = orderedSlides.indexOfFirst { it.id == state.activeScene?.id }.coerceAtLeast(0)
+                val slideCount = orderedSlides.size.coerceAtLeast(1)
+                val slideName = state.activeScene?.name ?: "Slide 1"
                 Text(
-                    "Static Graphic · ${state.project?.canvasWidth ?: 1080}×${state.project?.canvasHeight ?: 1350}px",
+                    "Slide ${slideIdx + 1}/$slideCount · $slideName · ${state.project?.canvasWidth ?: 1080}×${state.project?.canvasHeight ?: 1350}px",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.lavender,
                     maxLines = 1,
@@ -774,7 +785,7 @@ private fun StudioTopBar(
                     onClick = { onToggleMoreMenu(false); onToggleTheme() }
                 )
                 DropdownMenuItem(
-                    text = { Text(if (state.isStaticProject) "Canvas Size & Design Brief" else "Scene Sequence & Audio") },
+                    text = { Text(if (state.isStaticProject) "Slides, Size & Design Brief" else "Scene Sequence & Audio") },
                     leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
                     onClick = { onToggleMoreMenu(false); onOpenPlanner() }
                 )

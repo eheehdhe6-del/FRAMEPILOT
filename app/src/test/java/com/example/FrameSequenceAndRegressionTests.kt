@@ -557,4 +557,60 @@ class FrameSequenceAndRegressionTests {
         assertNull(atTick2.previousFrame)
         assertEquals("hf-2", atTick2.nextFrame?.id)
     }
+
+    @Test
+    fun `test 13 static multi-slide onion skin scopes active layer by default and permits pinning static or prop layers`() {
+        val bgLayer = Layer(id = "bg", name = "Background", category = LayerCategory.BACKGROUND, orderIndex = 0, isStatic = true)
+        val sketchLayer = Layer(id = "sketch", name = "Sketch & Markup", category = LayerCategory.PROPS, orderIndex = 1, isStatic = true)
+
+        // Default: only active visible layer renders previous-slide onion ghost
+        assertTrue(
+            TimelineEngine.shouldRenderLayerOnionSkin(
+                layer = sketchLayer,
+                activeLayerId = sketchLayer.id,
+                globalOnionEnabled = true,
+                isPlaying = false,
+                isStaticProject = true
+            )
+        )
+        assertFalse(
+            TimelineEngine.shouldRenderLayerOnionSkin(
+                layer = bgLayer,
+                activeLayerId = sketchLayer.id,
+                globalOnionEnabled = true,
+                isPlaying = false,
+                isStaticProject = true
+            )
+        )
+
+        // In static mode, pinning a static layer ON allows seeing its previous-slide ghost
+        assertTrue(
+            TimelineEngine.shouldRenderLayerOnionSkin(
+                layer = bgLayer.copy(onionSkinEnabled = true),
+                activeLayerId = sketchLayer.id,
+                globalOnionEnabled = true,
+                isPlaying = false,
+                isStaticProject = true
+            )
+        )
+        // Explicit OFF hides active layer; global OFF hides all
+        assertFalse(
+            TimelineEngine.shouldRenderLayerOnionSkin(
+                layer = sketchLayer.copy(onionSkinEnabled = false),
+                activeLayerId = sketchLayer.id,
+                globalOnionEnabled = true,
+                isPlaying = false,
+                isStaticProject = true
+            )
+        )
+        assertFalse(
+            TimelineEngine.shouldRenderLayerOnionSkin(
+                layer = sketchLayer,
+                activeLayerId = sketchLayer.id,
+                globalOnionEnabled = false,
+                isPlaying = false,
+                isStaticProject = true
+            )
+        )
+    }
 }

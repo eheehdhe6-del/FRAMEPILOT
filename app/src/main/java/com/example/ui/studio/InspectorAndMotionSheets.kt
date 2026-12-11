@@ -1526,6 +1526,7 @@ fun StaticDesignBriefSheet(
     val scene = state.activeScene ?: return
     val colors = StudioTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val orderedSlides = remember(project.scenes) { project.scenes.sortedBy { it.orderIndex } }
 
     val presets = remember {
         listOf(
@@ -1551,6 +1552,7 @@ fun StaticDesignBriefSheet(
     var widthText by remember(project.id, project.canvasWidth) { mutableStateOf(project.canvasWidth.toString()) }
     var heightText by remember(project.id, project.canvasHeight) { mutableStateOf(project.canvasHeight.toString()) }
     var brief by remember(project.id, project.creativeBrief) { mutableStateOf(project.creativeBrief) }
+    var slideName by remember(scene.id, scene.name) { mutableStateOf(scene.name) }
     var notes by remember(scene.id, scene.notes) { mutableStateOf(scene.notes) }
 
     ModalBottomSheet(
@@ -1583,16 +1585,131 @@ fun StaticDesignBriefSheet(
                     }
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Canvas Size & Design Brief", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
+                    Text("Slides, Size & Design Brief", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
                     Text(
-                        "Single-frame static graphic layout & OpenCode direction (no timeline).",
+                        "Multi-page static artboards & OpenCode deck direction (no video timeline).",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSlate
                     )
                 }
             }
 
-            Text("Preset Dimensions", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+            // Slide Deck Sequence Management
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Slide Deck (${orderedSlides.size} page(s))", style = MaterialTheme.typography.titleSmall, color = colors.ink)
+                OutlinedButton(
+                    onClick = { viewModel.addBlankSlide() },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.lavender.copy(alpha = 0.5f)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("brief_add_slide_button")
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.lavender, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add Slide", style = MaterialTheme.typography.labelMedium, color = colors.lavender)
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                orderedSlides.forEachIndexed { idx, slide ->
+                    val isCurrent = slide.id == scene.id
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isCurrent) colors.lavenderSoft.copy(alpha = 0.7f) else colors.surfaceElevated,
+                        border = BorderStroke(
+                            if (isCurrent) 1.5.dp else 1.dp,
+                            if (isCurrent) colors.lavender else colors.border
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.selectSlide(slide.id) }
+                            .testTag("brief_slide_row_${slide.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "${idx + 1}. ${slide.name}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isCurrent) colors.lavender else colors.ink,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "${slide.layers.size} layer(s)${if (slide.notes.isNotBlank()) " · ${slide.notes}" else ""}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkSlate,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.moveSlide(slide.id, -1) },
+                                enabled = idx > 0,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("brief_slide_up_${slide.id}")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ArrowUpward,
+                                    contentDescription = "Move slide earlier",
+                                    tint = if (idx > 0) colors.inkSlate else colors.inkSlate.copy(alpha = 0.25f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.moveSlide(slide.id, +1) },
+                                enabled = idx < orderedSlides.lastIndex,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("brief_slide_down_${slide.id}")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ArrowDownward,
+                                    contentDescription = "Move slide later",
+                                    tint = if (idx < orderedSlides.lastIndex) colors.inkSlate else colors.inkSlate.copy(alpha = 0.25f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.duplicateSlide(slide.id) },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("brief_slide_duplicate_${slide.id}")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ContentCopy,
+                                    contentDescription = "Duplicate slide",
+                                    tint = colors.inkSlate,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.deleteSlide(slide.id) },
+                                enabled = orderedSlides.size > 1,
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .testTag("brief_slide_delete_${slide.id}")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Delete slide",
+                                    tint = if (orderedSlides.size > 1) colors.error else colors.inkSlate.copy(alpha = 0.25f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text("Preset Dimensions (Applies to Deck)", style = MaterialTheme.typography.titleSmall, color = colors.ink)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -1664,18 +1781,28 @@ fun StaticDesignBriefSheet(
             OutlinedTextField(
                 value = brief,
                 onValueChange = { brief = it },
-                label = { Text("Design Goal / Deliverable Brief (for OpenCode)") },
-                placeholder = { Text("e.g., Summer sale poster with bold headline top, product photo center, CTA pill bottom") },
-                minLines = 3,
+                label = { Text("Deck Goal / Deliverable Brief (for OpenCode)") },
+                placeholder = { Text("e.g., 3-slide product carousel with bold headline, photo callouts, and CTA") },
+                minLines = 2,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("brief_goal_input")
             )
 
             OutlinedTextField(
+                value = slideName,
+                onValueChange = { slideName = it },
+                label = { Text("Current Slide Title") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("brief_slide_name_input")
+            )
+
+            OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Layout, Typography & Export Notes") },
+                label = { Text("Current Slide Layout & Export Notes") },
                 placeholder = { Text("e.g., Clean editorial typography, warm off-white background, sharp contrast") },
                 minLines = 2,
                 modifier = Modifier
@@ -1700,7 +1827,8 @@ fun StaticDesignBriefSheet(
                         height = h,
                         aspectLabel = aspectLabel,
                         brief = brief,
-                        notes = notes
+                        notes = notes,
+                        slideName = slideName
                     )
                     onDismiss()
                 },
@@ -1713,7 +1841,7 @@ fun StaticDesignBriefSheet(
                     contentColor = Color.White
                 )
             ) {
-                Text("Save Canvas & Brief", fontWeight = FontWeight.Bold)
+                Text("Save Deck & Brief", fontWeight = FontWeight.Bold)
             }
         }
     }

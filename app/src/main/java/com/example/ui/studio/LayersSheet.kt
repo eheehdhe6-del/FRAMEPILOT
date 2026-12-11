@@ -114,7 +114,7 @@ fun LayersSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Layers & Environment", style = MaterialTheme.typography.headlineSmall, color = colors.ink)
                     Text(
-                        if (state.isStaticProject) "Top layer sits in front of layers below."
+                        if (state.isStaticProject) "Top layer sits in front · Onion skin references previous slide."
                         else "Top layer sits in front · Onion skin defaults to active layer only.",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSlate
@@ -221,7 +221,7 @@ fun LayersSheet(
                 }
             }
 
-            if (!state.isStaticProject && scene.layers.any { it.onionSkinEnabled != null }) {
+            if (scene.layers.any { it.onionSkinEnabled != null }) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -299,45 +299,50 @@ fun LayersSheet(
                             }
                         }
 
-                        if (!state.isStaticProject) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (layer.effectiveIsStatic) colors.skySoft else colors.coralSoft.copy(alpha = 0.8f),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (layer.effectiveIsStatic) colors.sky.copy(alpha = 0.45f) else colors.coral.copy(alpha = 0.45f)
-                                    ),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 32.dp)
-                                        .clickable { viewModel.toggleLayerStatic(layer.id) }
-                                        .testTag("toggle_static_layer_${layer.id}")
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                                if (!state.isStaticProject) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (layer.effectiveIsStatic) colors.skySoft else colors.coralSoft.copy(alpha = 0.8f),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (layer.effectiveIsStatic) colors.sky.copy(alpha = 0.45f) else colors.coral.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 32.dp)
+                                            .clickable { viewModel.toggleLayerStatic(layer.id) }
+                                            .testTag("toggle_static_layer_${layer.id}")
                                     ) {
-                                        Text(
-                                            if (layer.effectiveIsStatic) "Static · Holds Scene" else "Animated · Cels",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (layer.effectiveIsStatic) colors.sky else colors.coral
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                if (layer.effectiveIsStatic) "Static · Holds Scene" else "Animated · Cels",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (layer.effectiveIsStatic) colors.sky else colors.coral
+                                            )
+                                        }
                                     }
                                 }
-                                if (!layer.effectiveIsStatic) {
+                                if (state.isStaticProject || !layer.effectiveIsStatic) {
                                     val isLayerOnionShown = state.onionSkinEnabled &&
-                                        layer.effectiveOnionSkinEnabled(state.selectedLayerId)
+                                        if (state.isStaticProject) {
+                                            layer.effectiveOnionSkinEnabledForStatic(state.selectedLayerId)
+                                        } else {
+                                            layer.effectiveOnionSkinEnabled(state.selectedLayerId)
+                                        }
                                     val onionLabel = when {
-                                        !state.onionSkinEnabled -> "Onion: Muted"
-                                        layer.onionSkinEnabled == true -> "Onion: On"
-                                        layer.onionSkinEnabled == false -> "Onion: Off"
-                                        layer.id == state.selectedLayerId -> "Onion: Active"
-                                        else -> "Onion: Off"
+                                        !state.onionSkinEnabled -> if (state.isStaticProject) "Prev Slide: Muted" else "Onion: Muted"
+                                        layer.onionSkinEnabled == true -> if (state.isStaticProject) "Prev Slide: On" else "Onion: On"
+                                        layer.onionSkinEnabled == false -> if (state.isStaticProject) "Prev Slide: Off" else "Onion: Off"
+                                        layer.id == state.selectedLayerId -> if (state.isStaticProject) "Prev Slide: Active" else "Onion: Active"
+                                        else -> if (state.isStaticProject) "Prev Slide: Off" else "Onion: Off"
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
@@ -372,7 +377,6 @@ fun LayersSheet(
                                     }
                                 }
                             }
-                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),

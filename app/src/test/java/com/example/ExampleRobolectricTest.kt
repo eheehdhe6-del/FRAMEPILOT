@@ -165,4 +165,88 @@ class ExampleRobolectricTest {
             ProjectStore.clearAllProjects(app)
         }
     }
+
+    @Test
+    fun `static multi-slide deck viewmodel supports add duplicate reorder rename delete and blocks playback`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        kotlinx.coroutines.runBlocking {
+            ProjectStore.clearAllProjects(app)
+        }
+        val staticProj = SampleProjects.createBlankProject(
+            name = "Pitch Deck",
+            width = 1080,
+            height = 1080,
+            aspectLabel = "1:1",
+            fps = 1,
+            projectType = com.example.domain.model.ProjectType.STATIC_GRAPHIC,
+            creativeBrief = "Multi-slide square social deck"
+        )
+        kotlinx.coroutines.runBlocking {
+            ProjectStore(app).saveProject(staticProj)
+        }
+
+        val vm = StudioViewModel(app)
+        vm.loadProject(staticProj.id)
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (vm.uiState.value.project == null && System.currentTimeMillis() < deadline) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            Thread.sleep(15)
+        }
+
+        // Static deck opens with onion skin OFF, and playback/frame/motion controls are strict no-ops
+        assertTrue(vm.uiState.value.isStaticProject)
+        assertFalse(vm.uiState.value.onionSkinEnabled)
+        vm.togglePlayPause()
+        vm.addBlankFrameAfterSelected()
+        vm.setLayerHoldFrames(staticProj.scenes.first().layers.first().id, 24)
+        vm.setMode(com.example.domain.model.StudioMode.MOTION_STUDIO)
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(1, vm.uiState.value.activeScene!!.frames.size)
+        assertEquals(com.example.domain.model.StudioMode.DRAW_FRAMES, vm.uiState.value.activeMode)
+
+        // Add Slide 2, draw a stroke on Slide 2, duplicate into Slide 3, rename Slide 3, reorder, step, and delete
+        vm.addBlankSlide("Features")
+        assertEquals(2, vm.uiState.value.orderedScenes().size)
+        assertEquals("Features", vm.uiState.value.activeScene!!.name)
+        vm.addCompletedStroke(
+            listOf(
+                StrokePoint(100f, 100f, 1f, 100f / 1080f, 100f / 1080f),
+                StrokePoint(400f, 400f, 1f, 400f / 1080f, 400f / 1080f)
+            )
+        )
+        // Slide 1 must remain isolated/empty while Slide 2 holds the new stroke
+        assertEquals(0, vm.uiState.value.orderedScenes()[0].layers.sumOf { it.sceneStrokes.size })
+        assertEquals(1, vm.uiState.value.orderedScenes()[1].layers.sumOf { it.sceneStrokes.size })
+
+        vm.duplicateSlide()
+        assertEquals(3, vm.uiState.value.orderedScenes().size)
+        val dupSlideId = vm.uiState.value.activeScene!!.id
+        vm.renameSlide(dupSlideId, "Pricing")
+        assertEquals("Pricing", vm.uiState.value.activeScene!!.name)
+
+        // Move Pricing earlier before Features
+        vm.moveSlide(dupSlideId, -1)
+        assertEquals(listOf("Slide 1", "Pricing", "Features"), vm.uiState.value.orderedScenes().map { it.name })
+
+        // Step backward & forward across slides
+        vm.stepSlide(-1)
+        assertEquals("Slide 1", vm.uiState.value.activeScene!!.name)
+        vm.stepSlide(+1)
+        assertEquals("Pricing", vm.uiState.value.activeScene!!.name)
+
+        // Onion skin toggle & per-layer toggle work in static mode
+        vm.toggleOnionSkin()
+        assertTrue(vm.uiState.value.onionSkinEnabled)
+        val activeLayerId = vm.uiState.value.selectedLayerId
+        vm.toggleLayerOnionSkin(activeLayerId)
+        assertEquals(false, vm.uiState.value.activeScene!!.layers.find { it.id == activeLayerId }?.onionSkinEnabled)
+
+        // Delete Pricing slide -> leaves Slide 1 & Features
+        vm.deleteSlide(dupSlideId)
+        assertEquals(listOf("Slide 1", "Features"), vm.uiState.value.orderedScenes().map { it.name })
+
+        kotlinx.coroutines.runBlocking {
+            ProjectStore.clearAllProjects(app)
+        }
+    }
 }

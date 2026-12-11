@@ -283,7 +283,8 @@ fun DrawScope.renderSceneDocument(
                 activeLayerId = activeLayerId,
                 globalOnionEnabled = onionSkinEnabled,
                 isPlaying = false,
-                layerEval = layerEval
+                layerEval = layerEval,
+                isStaticProject = project.isStaticGraphic
             )
             val layerPrevFrame: AnimationFrame?
             val layerPrevFrame2: AnimationFrame?
@@ -343,11 +344,20 @@ fun DrawScope.renderSceneDocument(
             // transform, opacity, and stacking slot—behind this layer's active strokes so ghosts
             // never bleed into other layers.
             if (showLayerOnion && layerAlpha > 0.005f) {
-                if (layerPrevFrame == null && ghostPrevScene != null) {
+                if ((project.isStaticGraphic || layerPrevFrame == null) && ghostPrevScene != null) {
                     val (gScene, gFrame) = ghostPrevScene
+                    val currentLayerIdx = orderedLayers.indexOfFirst { it.id == layer.id }
                     val matchingCrossLayer = gScene.layers.find { it.id == layer.id }
-                        ?: gScene.layers.find { !it.effectiveIsStatic && it.name == layer.name }
-                    if (matchingCrossLayer != null && matchingCrossLayer.visible && !matchingCrossLayer.effectiveIsStatic) {
+                        ?: gScene.layers.find {
+                            (project.isStaticGraphic || !it.effectiveIsStatic) &&
+                                it.name.equals(layer.name, ignoreCase = true)
+                        }
+                        ?: if (project.isStaticGraphic && currentLayerIdx >= 0) {
+                            gScene.orderedLayers().getOrNull(currentLayerIdx)
+                        } else null
+                    if (matchingCrossLayer != null && matchingCrossLayer.visible &&
+                        (project.isStaticGraphic || !matchingCrossLayer.effectiveIsStatic)
+                    ) {
                         drawLayerOnionGhost(
                             project = project,
                             sourceScene = gScene,
@@ -357,7 +367,9 @@ fun DrawScope.renderSceneDocument(
                             tintHex = "#E11D48",
                             alphaFactor = 0.85f,
                             layerAlpha = layerAlpha,
-                            isCrossScene = true
+                            isCrossScene = true,
+                            allowStaticProjectGhost = project.isStaticGraphic,
+                            textMeasurer = textMeasurer
                         )
                     }
                 }
@@ -440,7 +452,7 @@ fun DrawScope.renderSceneDocument(
                         layerAlpha = layerAlpha,
                         isCrossScene = false
                     )
-                } else if (ghostNextScene != null) {
+                } else if (!project.isStaticGraphic && ghostNextScene != null) {
                     val (gScene, gFrame) = ghostNextScene
                     val matchingCrossLayer = gScene.layers.find { it.id == layer.id }
                         ?: gScene.layers.find { !it.effectiveIsStatic && it.name == layer.name }
@@ -895,9 +907,11 @@ private fun DrawScope.drawLayerOnionGhost(
     tintHex: String,
     alphaFactor: Float,
     layerAlpha: Float = 1f,
-    isCrossScene: Boolean
+    isCrossScene: Boolean,
+    allowStaticProjectGhost: Boolean = false,
+    textMeasurer: TextMeasurer? = null
 ) {
-    if (layer.effectiveIsStatic || layerAlpha <= 0.005f) return
+    if ((!allowStaticProjectGhost && layer.effectiveIsStatic) || layerAlpha <= 0.005f) return
     val posesByLayer = RigEngine.buildActivePosesByLayer(sourceScene, ghostFrame)
     val ghostPose = posesByLayer[layer.id]
     val hasPoseOverride = ghostFrame?.layerPoses?.get(layer.id) != null
@@ -909,7 +923,7 @@ private fun DrawScope.drawLayerOnionGhost(
     val shapeOpacity = (0.30f * alphaFactor * layerAlpha).coerceIn(0f, 0.50f)
     val strokeOpacity = (0.38f * alphaFactor * layerAlpha).coerceIn(0f, 0.55f)
 
-    if (isCrossScene || hasPoseOverride || poseDiffers || (isGhostFirstFrame && ghostHasEmptyCelLists)) {
+    if (allowStaticProjectGhost || isCrossScene || hasPoseOverride || poseDiffers || (isGhostFirstFrame && ghostHasEmptyCelLists)) {
         layer.sceneShapes.forEach { shape ->
             val target = RigEngine.resolveTargetPose(shape.rigAttachment, layer.id, posesByLayer)
             val def = RigEngine.deformShape(shape, target)
@@ -931,6 +945,15 @@ private fun DrawScope.drawLayerOnionGhost(
                     opacity = strokeOpacity
                 )
             )
+        }
+        if (allowStaticProjectGhost && textMeasurer != null) {
+            layer.sceneTexts.forEach { tx ->
+                drawTextItem(
+                    item = tx.copy(colorHex = tintHex, opacity = shapeOpacity),
+                    textMeasurer = textMeasurer,
+                    layerAlpha = layerAlpha
+                )
+            }
         }
     }
     ghostFrame?.layerShapes?.get(layer.id).orEmpty().forEach { shape ->

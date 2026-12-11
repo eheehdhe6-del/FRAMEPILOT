@@ -78,11 +78,13 @@ object PackageExporter {
                 files["assets/slide_${num}_${scene.id}.svg"] = buildSceneSvg(normalized, scene)
             }
         } else {
+            val animationDeckJson = buildAnimationDeckJson(normalized, effectiveOptions)
+            files["OPENCODE-PROMPT.md"] = openCodePromptWithAnimation(normalized, warnings, effectiveOptions, animationDeckJson)
+            files["animation-deck.json"] = animationDeckJson
             files["project.json"] = projectJson
             files["project-schema.json"] = buildSchemaJson(normalized)
             files["README.md"] = buildReadme(normalized, effectiveOptions)
             files["START-HERE.md"] = buildStartHere(normalized, warnings.size, effectiveOptions)
-            files["OPENCODE-PROMPT.md"] = buildOpenCodePrompt(normalized, warnings, effectiveOptions)
             files["creative-direction.md"] = buildCreativeDirection(normalized)
             files["animation-plan.md"] = buildAnimationPlan(normalized)
             files["sketches/spatial-map.md"] = buildAllSpatialMaps(normalized, effectiveOptions)
@@ -108,6 +110,13 @@ object PackageExporter {
         files["package-manifest.json"] = buildManifestJson(normalized, files.keys.toList(), effectiveOptions)
         return ExportedPackage(rootFolderName = root, files = files)
     }
+
+    private fun openCodePromptWithAnimation(
+        project: FramePilotProject,
+        warnings: List<com.example.engine.MissingInfoWarning>,
+        options: ExportOptions,
+        animationDeckJson: String
+    ): String = buildOpenCodePrompt(project, warnings, options, embeddedDeckJson = animationDeckJson)
 
     fun exportToZipBytes(
         project: FramePilotProject,
@@ -172,12 +181,14 @@ object PackageExporter {
         appendLine("- `START-HERE.md` — Reading order for humans and AI coding agents")
         appendLine("- `OPENCODE-PROMPT.md` — Ready-to-paste unified prompt with complete ${if (project.isStaticGraphic) "multi-slide layout, image, coordinate, and embedded `slides-deck.json` context" else "scene, coordinate, and motion"} context")
         if (project.isStaticGraphic) {
-            appendLine("- `slides-deck.json` — Single combined JSON deck spec with an ordered `slides` array (layers, strokes, coordinates, notes per slide)")
+            appendLine("- `slides-deck.json` — Single combined JSON deck spec with an ordered `slides` array, spatial relationships, synthesized element intents, and inline `schemaDocumentation`")
+        } else {
+            appendLine("- `animation-deck.json` — Unified AI-ready animation JSON spec with ordered `scenes`, spatial relationships, synthesized element intents, timing/motion tracks, and inline `schemaDocumentation`")
         }
         appendLine("- `project.json` — Lossless canonical FramePilot v$CURRENT_SCHEMA_VERSION project data")
-        appendLine("- `project-schema.json` — Field definitions and coordinate convention")
+        appendLine("- `project-schema.json` — Field definitions, inline `fieldDescriptions`, and coordinate convention")
         if (project.isStaticGraphic) {
-            appendLine("- `design-brief.md` — Static deck dimensions, deliverable brief, palette, base images & slide notes")
+            appendLine("- `design-brief.md` — Static deck dimensions, deliverable brief, palette with color names, base images & slide notes")
         } else {
             appendLine("- `creative-direction.md` — Reel/Short plan, voiceover, captions, music, and SFX")
             appendLine("- `animation-plan.md` — Unified timeline across backgrounds, characters, frames, motion, text, and camera")
@@ -220,30 +231,30 @@ object PackageExporter {
         appendLine("## Quick 4-Step Guide (Works for Any AI Model)")
         if (project.isStaticGraphic) {
             appendLine("- **Step 1**: You are creating a **${project.scenes.size}-page static graphic/slide deck** (`${project.canvasWidth}×${project.canvasHeight}px` per slide) — NOT a video.")
-            appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` or parse `slides-deck.json` — both contain the entire ordered `slides` array in one place.")
-            appendLine("- **Step 3**: For each slide, place layers from back to front using the `% across / % down` positions (0%,0% = top-left).")
+            appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` or parse `slides-deck.json` — both contain the entire ordered `slides` array, `synthesizedIntent`, spatial relationships, and inline `schemaDocumentation` in one place.")
+            appendLine("- **Step 3**: For each slide, place layers from back to front (`zIndex` 0 -> N) using the `% across / % down` and `alignment` cues (0%,0% = top-left).")
             appendLine("- **Step 4**: Use `design-brief.md`, `sketches/spatial-map.md`, `assets/slide_*.svg`, or `project.json` if you need extra details.")
         } else {
             appendLine("- **Step 1**: You are creating an **animation/reel** (`${project.canvasWidth}×${project.canvasHeight}px`, ${project.fps} FPS, ${project.totalDurationMs} ms).")
-            appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` starting from the **Simple AI Quick-Read Summary** at the top.")
-            appendLine("- **Step 3**: Build each scene in order, drawing layers back to front using `% across / % down` (0%,0% = top-left).")
-            appendLine("- **Step 4**: Apply the listed movements/frames/camera notes. Use `project.json` or `assets/*.svg` for exact code data.")
+            appendLine("- **Step 2**: Read `OPENCODE-PROMPT.md` starting from the **System Execution Rules** and **Simple AI Quick-Read Summary** (or parse `animation-deck.json` + `schemaDocumentation`).")
+            appendLine("- **Step 3**: Build each scene in order, drawing visible layers back to front (`zIndex` 0 -> N) using `% across / % down` (0%,0% = top-left).")
+            appendLine("- **Step 4**: Apply the listed movements/frames/camera notes. Use `animation-deck.json`, `project.json`, or `assets/*.svg` for exact code data.")
         }
         appendLine()
         if (project.isStaticGraphic) {
-            appendLine("1. Read `OPENCODE-PROMPT.md` (or parse `slides-deck.json`) for the unified multi-slide 2D Visual ASCII Renders, exact pixel dimensions, imported base images, palettes, Z-ordered layers, shapes, text, stroke markups, and slide notes.")
+            appendLine("1. Read `OPENCODE-PROMPT.md` (or parse `slides-deck.json`) for the unified multi-slide 2D Visual ASCII Renders, exact pixel dimensions, imported base images, palettes with color names, Z-ordered layers, shapes, text, stroke markups, synthesized intents, and slide notes.")
             appendLine("2. Inspect `design-brief.md` for the deck brief, custom dimensions, and slide summaries.")
             appendLine("3. Read `sketches/spatial-map.md` and `layers/layers-catalogue.md` for full depth hierarchy and exact normalized/pixel geometry.")
             appendLine("4. Parse `slides-deck.json`, `project.json`, or `assets/slide_*.svg` programmatically if generating HTML/CSS, Slide Deck UI, SVG, Canvas, Email HTML, or Compose code directly from geometry.")
         } else {
-            appendLine("1. Read `OPENCODE-PROMPT.md` for the self-contained 2D Visual ASCII Canvas Render, palette, exact geometry, stroke traces, poses, cels, and motion plan.")
+            appendLine("1. Read `OPENCODE-PROMPT.md` (or parse `animation-deck.json`) for the self-contained 2D Visual ASCII Canvas Render, palette with color names, exact geometry, synthesized layout intents, stroke traces, poses, cels, and motion plan.")
             appendLine("2. Inspect `creative-direction.md` for Reel timing, voiceover, captions, and audio cues.")
-            appendLine("3. Read `sketches/spatial-map.md` for full per-scene visual renders, depth order, and polyline geometry.")
+            appendLine("3. Read `sketches/spatial-map.md` for full per-scene visual renders, depth order, spatial relationships, and polyline geometry.")
             appendLine("4. Read `motion/motion-specs.md` and `frames/frames-sequence.md` for exact movement, easing, and cel timings.")
-            appendLine("5. Parse `project.json` or `assets/*.svg` programmatically if generating Remotion, Canvas, SVG/CSS, Lottie, or Compose code directly from geometry.")
+            appendLine("5. Parse `animation-deck.json`, `project.json`, or `assets/*.svg` programmatically if generating Remotion, Canvas, SVG/CSS, Lottie, or Compose code directly from geometry.")
         }
         appendLine()
-        appendLine("> **Missing Information Warnings**: $warningCount item(s) flagged in `accessibility/missing-info-warnings.md`. Any unlabelled element is explicitly marked `unlabelled`—never guess its identity.")
+        appendLine("> **Missing Information Warnings**: $warningCount item(s) flagged in `accessibility/missing-info-warnings.md`. Any unlabelled element is explicitly marked `unlabelled` alongside its deterministic geometric synthesis (`synthesizedIntent`)—never invent unauthored objects.")
     }
 
     private fun buildOpenCodePrompt(
@@ -253,12 +264,45 @@ object PackageExporter {
         embeddedDeckJson: String? = null
     ): String = buildString {
         val orderedScenes = project.scenes.sortedBy { it.orderIndex }
-        appendLine("# OpenCode ${if (project.isStaticGraphic) "Multi-Slide Static Graphic Direction" else "Production"} Prompt — ${project.name}")
+        val modeTag = when {
+            project.isStaticGraphic && orderedScenes.size <= 1 -> "Single-Page Static Graphic Direction"
+            project.isStaticGraphic -> "Multi-Slide Static Graphic Direction"
+            else -> "Production Animation Prompt"
+        }
+        val jsonFileName = if (project.isStaticGraphic) "slides-deck.json" else "animation-deck.json"
+        appendLine("# OpenCode $modeTag — ${project.name}")
         appendLine()
+        appendLine("## SYSTEM EXECUTION RULES (READ FIRST — STRICT AI AGENT CONTRACT)")
+        appendLine("1. **Deliverable Mode Lock**: " + when {
+            project.isStaticGraphic && orderedScenes.size <= 1 ->
+                "Mode is **SINGLE-PAGE STATIC GRAPHIC** (`1` standalone artboard, `${project.canvasWidth}×${project.canvasHeight}px`). Do NOT generate video timelines, FPS loops, or motion keyframes."
+            project.isStaticGraphic ->
+                "Mode is **MULTI-PAGE STATIC SLIDE DECK** (`${orderedScenes.size}` ordered static artboards, `${project.canvasWidth}×${project.canvasHeight}px` each). Do NOT generate video timelines, FPS loops, or keyframed animation."
+            else ->
+                "Mode is **ANIMATION / REEL** (`${orderedScenes.size}` scene(s), `${project.canvasWidth}×${project.canvasHeight}px`, `${project.fps} FPS`, `${project.totalDurationMs} ms` total). Render scenes in `orderIndex` order using Hard Cuts (0ms) between scenes."
+        })
+        appendLine("2. **JSON Parsing Protocol (`$jsonFileName`)**: Parse the unified JSON specification embedded at the bottom of this prompt (or `$jsonFileName` in the package). Read `schemaDocumentation` first so every field name, unit, and rule is unambiguous.")
+        appendLine("3. **Coordinate & Depth Math**: Origin `(0, 0)` is **TOP-LEFT**. Convert normalized coordinates via `xPx = normX * ${project.canvasWidth}`, `yPx = normY * ${project.canvasHeight}`. Render `layers` strictly in ascending `zIndex` order (`0` = deepest layer just above background, higher = closer to viewer). Omit any layer with `visible == false`.")
+        appendLine("4. **Separate Direction vs. Geometry**: Use **Creative & Aesthetic Direction** (palette colors, style brief, slide/scene notes, motion intent) for visual craft, and **Structural Geometry** (`boundingBox`, `alignment`, `spatialRelationships`, `shapes`, `strokes`, `texts`, `2D pose`) for exact placement and proportions.")
+        appendLine(
+            "5. **Sketch Fidelity Rule**: " + if (options.sketchAsDirectionOnly) {
+                val styleRef = options.externalStyleGuideNote.trim().takeIf { it.isNotBlank() }?.let { " Follow creator style directive: `$it`." } ?: ""
+                "`sketchAsDirectionOnly = true` — NEVER trace wobbly lines or stickman drawings literally. Treat every sketch as layout, pose, and hierarchy direction and render polished production craft.$styleRef"
+            } else {
+                "`sketchAsDirectionOnly = false` — Faithfully preserve the creator's drawn strokes, shapes, colors, and proportions."
+            }
+        )
+        appendLine("6. **Zero-Guesswork Rule for Incomplete Inputs**: When creator labels, notes, or briefs are blank (`unlabelled`), NEVER hallucinate unrelated brand names, copy, or objects. Follow the deterministic `synthesizedIntent`, `structuralLayout`, `colorName`, and exact geometry provided.")
+        appendLine()
+
         if (project.isStaticGraphic) {
             appendLine("## DELIVERABLE TYPE: MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT A VIDEO)")
             appendLine("> **CRITICAL OUTPUT INSTRUCTION FOR OPENCODE**:")
-            appendLine("> - **Multi-Page Static Artboards Only**: This unified export specifies a **${orderedScenes.size}-slide static graphic deck** (posters, carousel slides, social graphics, edited image markups, or email layouts)—**NOT a video, reel, FPS playback, or frame-by-frame animation**.")
+            if (orderedScenes.size <= 1) {
+                appendLine("> - **Single-Page Static Artboard**: Output **1 standalone static visual design/layout** (poster, flyer, social graphic, edited photo markup, or email layout) at exact dimensions **${project.canvasWidth}×${project.canvasHeight}px**—**NOT a video, reel, FPS playback, or frame-by-frame animation**.")
+            } else {
+                appendLine("> - **Multi-Page Static Artboards Only**: This unified export specifies a **${orderedScenes.size}-slide static graphic deck** (posters, carousel slides, social graphics, edited image markups, or email layouts)—**NOT a video, reel, FPS playback, or frame-by-frame animation**.")
+            }
             appendLine("> - **Exact Canvas Dimensions**: Render each slide sized to **${project.canvasWidth}×${project.canvasHeight}px** (`${project.aspectRatioLabel}`).")
             appendLine("> - **All Slides Combined in One Deck**: Process the ordered `slides` (`1..${orderedScenes.size}`) in one go below (including the unified `slides-deck.json` specification at the bottom).")
             appendLine("> - **Do NOT invent video timelines, FPS playback, or keyframed motion**.")
@@ -285,33 +329,37 @@ object PackageExporter {
             appendLine()
         }
         if (project.isStaticGraphic) {
-            appendLine("> **Zero-Vision Complete Multi-Slide Specification**: Gives text-only AI models (including OpenCode) exact sight of all **${orderedScenes.size} slide(s)** in one combined deck using aspect-accurate 2D Visual ASCII Renders, base image/color backdrops, extracted palettes, geometric shapes, text placements, polyline stroke markups, and a complete unified `slides-deck.json` payload.")
+            appendLine("> **Zero-Vision Complete Multi-Slide Specification**: Gives text-only AI models (including OpenCode) exact sight of all **${orderedScenes.size} slide(s)** in one combined deck using aspect-accurate 2D Visual ASCII Renders, base image/color backdrops, extracted palettes with human-readable color names, geometric shapes, text placements, polyline stroke markups, spatial relationships, and a complete unified `slides-deck.json` payload.")
             appendLine()
             appendLine("- **Deliverable Type**: Multi-Page Static Graphic / Slide Deck (NOT a video)")
+            appendLine("- **Page Layout Mode**: ${if (orderedScenes.size <= 1) "Single-Page Static Graphic (1 standalone slide)" else "Multi-Page Static Deck (${orderedScenes.size} ordered slides)"}")
             appendLine("- **Slide Count**: ${orderedScenes.size} ordered slide(s)")
             appendLine("- **Target Slide Size**: ${project.canvasWidth}×${project.canvasHeight}px (${project.aspectRatioLabel})")
         } else {
-            appendLine("> **Zero-Vision Complete Visual Specification**: This self-contained prompt gives text-only AI models (including OpenCode) exact sight of everything drawn on the canvas using an aspect-accurate 2D Visual ASCII Canvas Render, extracted color palette, geometric shape classifications, simplified polyline coordinates, vector shapes, 2D skeleton joints, frame-by-frame cels, and motion/camera specs.")
+            appendLine("> **Zero-Vision Complete Visual Specification**: This self-contained prompt gives text-only AI models (including OpenCode) exact sight of everything drawn on the canvas using an aspect-accurate 2D Visual ASCII Canvas Render, extracted color palette with color names, geometric shape classifications, simplified polyline coordinates, vector shapes, 2D skeleton joints, frame-by-frame cels, motion/camera specs, and a unified `animation-deck.json` payload.")
             appendLine()
+            appendLine("- **Deliverable Type**: Animation / Reel")
             appendLine("- **Target Format**: ${project.canvasWidth}×${project.canvasHeight} (${project.aspectRatioLabel}) at ${project.fps} FPS")
             appendLine("- **Total Duration**: ${project.totalDurationMs} ms across ${project.scenes.size} scene(s)")
         }
         appendLine("- **Coordinate System**: Origin `(0, 0)` at **TOP-LEFT**. `+X` increases **RIGHT** (`0..${project.canvasWidth}`, norm `0.0..1.0`). `+Y` increases **DOWNWARD** (`0..${project.canvasHeight}`, norm `0.0..1.0`).")
-        if (project.creativeBrief.isNotBlank()) {
-            appendLine("- **Creator Brief**: ${project.creativeBrief}")
-        }
+        appendLine("- **Creator Brief**: ${project.creativeBrief.ifBlank { "(none supplied — see synthesized layout overview & structural blueprint below)" }}")
         appendLine()
         orderedScenes.forEachIndexed { idx, scene ->
             val orderedLayers = scene.orderedLayers()
             val orderedFrames = TimelineEngine.normalizeOrder(scene.frames)
             val firstFrame = orderedFrames.firstOrNull()
+            val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
+            val firstFramePoses = if (project.isStaticGraphic) emptyMap() else RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
 
             if (project.isStaticGraphic) {
                 appendLine("## Slide ${idx + 1} of ${orderedScenes.size}: ${scene.name} (${project.canvasWidth}×${project.canvasHeight}px)")
             } else {
-                appendLine("## Scene ${idx + 1}: ${scene.name} (${scene.effectiveDurationMs(project.fps)} ms)")
+                appendLine("## Scene ${idx + 1} of ${orderedScenes.size}: ${scene.name} (${scene.effectiveDurationMs(project.fps)} ms)")
             }
-            appendLine("- **Background**: ${scene.background.type.label} (`${scene.background.primaryColorHex}` -> `${scene.background.secondaryColorHex}`, angle=${SpatialMapGenerator.fmt(scene.background.gradientAngleDeg)}°) — ${scene.background.environmentDescription.ifBlank { "unlabelled background" }}")
+            appendLine("### A. Creative & Aesthetic Direction")
+            appendLine("- **Auto-Synthesized Overview**: ${SpatialMapGenerator.synthesizeSceneLayoutSummary(project, scene, orderedLayers, firstFrame, firstFramePoses)}")
+            appendLine("- **Background**: ${scene.background.type.label} (${SpatialMapGenerator.formatColorWithName(scene.background.primaryColorHex)} -> ${SpatialMapGenerator.formatColorWithName(scene.background.secondaryColorHex)}, angle=${SpatialMapGenerator.fmt(scene.background.gradientAngleDeg)}°) — ${scene.background.environmentDescription.ifBlank { "unlabelled (${SpatialMapGenerator.describeBackgroundSynthesized(scene)})" }}")
             if (!scene.background.imageUri.isNullOrBlank()) {
                 appendLine("- **Imported Base Image**: `${scene.background.imageUri}` (creator placed layout/markup sketches directly over this image)")
             }
@@ -323,12 +371,19 @@ object PackageExporter {
             }
             val palette = collectScenePalette(scene)
             if (palette.isNotEmpty()) {
-                appendLine("- **Colors Used**: ${palette.joinToString(", ") { "`$it`" }}")
+                appendLine("- **Colors Used**: ${palette.joinToString(", ") { SpatialMapGenerator.formatColorWithName(it) }}")
             }
             appendLine()
 
-            val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
-            val firstFramePoses = if (project.isStaticGraphic) emptyMap() else RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
+            appendLine("### B. Structural Geometry & Spatial Relationships")
+            val relationships = SpatialMapGenerator.computeSpatialRelationships(project, scene, firstFrame, firstFramePoses)
+            if (relationships.isNotEmpty()) {
+                relationships.forEach { rel ->
+                    appendLine("- $rel")
+                }
+                appendLine()
+            }
+
             append(
                 SpatialMapGenerator.buildPlainEnglishSceneSummary(
                     project = project,
@@ -487,6 +542,12 @@ object PackageExporter {
             appendLine("## Unified Multi-Slide Deck JSON Specification (`slides-deck.json`)")
             appendLine("```json")
             appendLine(deckJson)
+            appendLine("```")
+        } else {
+            val animJson = embeddedDeckJson ?: buildAnimationDeckJson(project, options)
+            appendLine("## Unified Animation Reel JSON Specification (`animation-deck.json`)")
+            appendLine("```json")
+            appendLine(animJson)
             appendLine("```")
         }
     }
@@ -902,6 +963,248 @@ object PackageExporter {
         Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
     ).indent("  ")
 
+    private fun buildSchemaDocumentation(isStaticGraphic: Boolean): Map<String, Any?> = linkedMapOf(
+        "coordinateConvention" to "Top-left origin (0,0). +X goes right (0..canvasWidth, normX 0..1), +Y goes down (0..canvasHeight, normY 0..1). Convert norm to pixels via norm * canvasWidth/canvasHeight.",
+        "zOrderRule" to "Layers in `layers` are sorted by `zIndex` ascending (0 = deepest foreground layer above background; highest zIndex = topmost overlay). Skip layers where `visible == false`.",
+        "colorFormat" to "Hex color strings (#RRGGBB) paired with deterministic English `colorName` / `fillColorName` descriptions.",
+        "sketchInterpretation" to "When `sketchAsDirectionOnly` is true, treat strokes, basic shapes, and poses as spatial layout/motion direction and render high-craft assets matching `creativeDirection` or `externalStyleGuideNote`.",
+        "zeroGuessworkRule" to "Items without creator labels have `displayLabel = 'unlabelled'` plus deterministic `synthesizedIntent` and `structuralLayout` fields describing exact geometry, alignment, and spatial relationships.",
+        "modeSpecificRule" to if (isStaticGraphic) {
+            "Static Graphic / Slide Deck: `isAnimated` is false. Render independent static artboards from `slides` in `orderIndex` order. Do NOT generate FPS playback or motion."
+        } else {
+            "Animation Reel: `isAnimated` is true. Evaluate `scenes` sequentially (`orderIndex` 0..N-1) at `fps` using Hard Cut (0ms) between scenes, independent per-layer `timing` (`holdFrames` / `frames`), `motionTracks`, and `cameraTrack`."
+        },
+        "fieldDescriptions" to linkedMapOf(
+            "structuralLayout" to "Synthesized layout summary, spatial relationships (Z-stacking, text-in-shape enclosures, vertical visual flow, arrows, image markup overlays).",
+            "boundingBox" to "Pixel (`minX/minY/maxX/maxY/centerX/centerY/widthPx/heightPx`), normalized (`0..1`), and English `alignment` for the layer or element.",
+            "shapes" to "Geometric primitives (RECTANGLE, ELLIPSE, LINE, ARROW, POLYGON) with pixel/norm bounds, colorName, fillColorName, and synthesizedIntent.",
+            "strokes" to "Freehand/polygonal strokes with classified `shapeType` (straight line, closed circle, oval, curved arc, etc.), `colorName`, simplified keypoint `points`, and `synthesizedIntent`.",
+            "texts" to "Typography items with `text`, `fontSizeSp`, pixel/norm coords, `colorName`, `animationStyle`, and `synthesizedIntent`."
+        )
+    )
+
+    private fun buildCreativeDirectionMap(project: FramePilotProject, options: ExportOptions): Map<String, Any?> {
+        val orderedScenes = project.scenes.sortedBy { it.orderIndex }
+        val firstScene = orderedScenes.firstOrNull()
+        val autoOverview = if (firstScene != null) {
+            SpatialMapGenerator.synthesizeSceneLayoutSummary(project, firstScene)
+        } else {
+            "${project.canvasWidth}×${project.canvasHeight}px project"
+        }
+        return linkedMapOf(
+            "synthesizedOverview" to if (project.isStaticGraphic) {
+                if (orderedScenes.size <= 1) "Single-page static graphic (${project.canvasWidth}×${project.canvasHeight}px): $autoOverview"
+                else "Multi-page static deck of ${orderedScenes.size} ordered slides (${project.canvasWidth}×${project.canvasHeight}px each)."
+            } else {
+                "Animation reel of ${orderedScenes.size} scene(s), ${project.totalDurationMs}ms total @ ${project.fps} FPS (${project.canvasWidth}×${project.canvasHeight}px)."
+            },
+            "creatorBrief" to project.creativeBrief,
+            "sketchAsDirectionOnly" to options.sketchAsDirectionOnly,
+            "externalStyleGuideNote" to options.externalStyleGuideNote,
+            "visualCraftDirective" to if (options.sketchAsDirectionOnly) {
+                "Use sketch geometry as spatial blueprint & hierarchy direction only; render polished high-craft output."
+            } else {
+                "Faithfully reconstruct drawn strokes, shapes, proportions, and visual simplicity."
+            }
+        )
+    }
+
+    private fun buildBackgroundExportMap(scene: Scene): Map<String, Any?> = linkedMapOf(
+        "type" to scene.background.type.name,
+        "typeLabel" to scene.background.type.label,
+        "primaryColorHex" to scene.background.primaryColorHex,
+        "primaryColorName" to SpatialMapGenerator.describeHexColor(scene.background.primaryColorHex),
+        "secondaryColorHex" to scene.background.secondaryColorHex,
+        "secondaryColorName" to SpatialMapGenerator.describeHexColor(scene.background.secondaryColorHex),
+        "gradientAngleDeg" to scene.background.gradientAngleDeg,
+        "imageUri" to scene.background.imageUri,
+        "textureNote" to scene.background.textureNote,
+        "environmentDescription" to scene.background.environmentDescription,
+        "synthesizedBackgroundSummary" to SpatialMapGenerator.describeBackgroundSynthesized(scene),
+        "elementsDescription" to scene.background.elementsDescription
+    )
+
+    private fun buildLayerDeckMaps(
+        project: FramePilotProject,
+        scene: Scene,
+        orderedLayers: List<com.example.domain.model.Layer>,
+        firstFrame: com.example.domain.model.AnimationFrame?,
+        activePosesByLayer: Map<String, com.example.domain.model.SkeletonPose>
+    ): List<Map<String, Any?>> {
+        val w = project.canvasWidth.coerceAtLeast(1)
+        val h = project.canvasHeight.coerceAtLeast(1)
+        val allSceneTexts = orderedLayers.flatMap { it.sceneTexts }
+        val allSceneShapes = orderedLayers.flatMap { it.sceneShapes }
+        val hasBaseImage = !scene.background.imageUri.isNullOrBlank()
+
+        return orderedLayers.mapIndexed { zIdx, layer ->
+            val allShapes = (layer.sceneShapes + firstFrame?.layerShapes?.get(layer.id).orEmpty()).map { s ->
+                RigEngine.deformShape(s, RigEngine.resolveTargetPose(s.rigAttachment, layer.id, activePosesByLayer))
+            }
+            val allStrokes = (layer.sceneStrokes + firstFrame?.layerDrawings?.get(layer.id).orEmpty()).map { st ->
+                RigEngine.deformStroke(st, RigEngine.resolveTargetPose(st.rigAttachment, layer.id, activePosesByLayer), w, h)
+            }
+            val allTexts = layer.sceneTexts.map { tx ->
+                RigEngine.deformText(tx, RigEngine.resolveTargetPose(tx.rigAttachment, layer.id, activePosesByLayer))
+            }
+            val activePose = activePosesByLayer[layer.id] ?: layer.skeletonPose
+            val bbox = SpatialMapGenerator.computeLayerBounds(layer, w, h, activePosesByLayer, firstFrame)
+            val depthRole = when {
+                orderedLayers.size <= 1 -> "Z=0 of 1 (sole layer above background)"
+                zIdx == 0 -> "Z=0 of ${orderedLayers.size} (backmost foreground layer)"
+                zIdx == orderedLayers.lastIndex -> "Z=$zIdx of ${orderedLayers.size} (topmost overlay layer)"
+                else -> "Z=$zIdx of ${orderedLayers.size} (between '${orderedLayers[zIdx - 1].name}' and '${orderedLayers[zIdx + 1].name}')"
+            }
+
+            linkedMapOf<String, Any?>(
+                "zIndex" to zIdx,
+                "depthRole" to depthRole,
+                "layerId" to layer.id,
+                "name" to layer.name,
+                "category" to layer.category.name,
+                "visible" to layer.visible,
+                "locked" to layer.locked,
+                "opacity" to layer.opacity,
+                "synthesizedSummary" to SpatialMapGenerator.synthesizeLayerSummary(
+                    project, scene, layer, orderedLayers, zIdx, firstFrame, activePosesByLayer
+                ),
+                "semantic" to linkedMapOf<String, Any?>(
+                    "whatIsIt" to layer.semantic.whatIsIt,
+                    "represents" to layer.semantic.represents,
+                    "roleInDesign" to layer.semantic.whatIsItDoing,
+                    "whereLocated" to layer.semantic.whereLocated,
+                    "inFrontOf" to layer.semantic.inFrontOf,
+                    "behind" to layer.semantic.behind,
+                    "howShouldItMove" to layer.semantic.howShouldItMove,
+                    "displayLabel" to layer.semantic.displayLabel("unlabelled")
+                ),
+                "timing" to if (project.isStaticGraphic) null else linkedMapOf<String, Any?>(
+                    "isStatic" to layer.effectiveIsStatic,
+                    "holdFrames" to layer.holdFrames,
+                    "totalLayerTicks" to scene.layerExposureTicks(layer.id)
+                ),
+                "boundingBox" to bbox?.let { b ->
+                    linkedMapOf<String, Any?>(
+                        "minX" to b.minX,
+                        "minY" to b.minY,
+                        "maxX" to b.maxX,
+                        "maxY" to b.maxY,
+                        "widthPx" to (b.maxX - b.minX),
+                        "heightPx" to (b.maxY - b.minY),
+                        "centerX" to b.centerX,
+                        "centerY" to b.centerY,
+                        "normMinX" to b.minX / w,
+                        "normMinY" to b.minY / h,
+                        "normMaxX" to b.maxX / w,
+                        "normMaxY" to b.maxY / h,
+                        "pctCoords" to SpatialMapGenerator.describePercentCoords(b.centerX, b.centerY, w, h),
+                        "alignment" to SpatialMapGenerator.describeBoxAlignment(b.minX, b.minY, b.maxX, b.maxY, w, h)
+                    )
+                },
+                "shapes" to allShapes.map { s ->
+                    val cx = s.x + s.width / 2f
+                    val cy = s.y + s.height / 2f
+                    linkedMapOf<String, Any?>(
+                        "id" to s.id,
+                        "shapeType" to s.shapeType.name,
+                        "x" to s.x,
+                        "y" to s.y,
+                        "width" to s.width,
+                        "height" to s.height,
+                        "normX" to s.x / w,
+                        "normY" to s.y / h,
+                        "normWidth" to s.width / w,
+                        "normHeight" to s.height / h,
+                        "pctCoords" to SpatialMapGenerator.describePercentCoords(cx, cy, w, h),
+                        "alignment" to SpatialMapGenerator.describeBoxAlignment(s.x, s.y, s.x + s.width, s.y + s.height, w, h),
+                        "rotationDeg" to s.rotationDeg,
+                        "strokeColorHex" to s.strokeColorHex,
+                        "strokeColorName" to SpatialMapGenerator.describeHexColor(s.strokeColorHex),
+                        "strokeWidth" to s.strokeWidth,
+                        "filled" to s.filled,
+                        "fillColorHex" to s.fillColorHex,
+                        "fillColorName" to s.fillColorHex?.takeIf { it.isNotBlank() }?.let { SpatialMapGenerator.describeHexColor(it) },
+                        "opacity" to s.opacity,
+                        "label" to s.semantic.displayLabel("unlabelled"),
+                        "synthesizedIntent" to SpatialMapGenerator.synthesizeShapeIntent(s, w, h, allSceneTexts)
+                    )
+                },
+                "strokes" to allStrokes.map { st ->
+                    val simplified = SpatialMapGenerator.simplifyPolyline(st.points, 14)
+                    val classifiedShape = SpatialMapGenerator.classifyStrokeShape(st.points, simplified, st.isFilledLoop)
+                    val minX = st.points.minOfOrNull { it.x } ?: 0f
+                    val maxX = st.points.maxOfOrNull { it.x } ?: 0f
+                    val minY = st.points.minOfOrNull { it.y } ?: 0f
+                    val maxY = st.points.maxOfOrNull { it.y } ?: 0f
+                    val cx = (minX + maxX) / 2f
+                    val cy = (minY + maxY) / 2f
+                    linkedMapOf<String, Any?>(
+                        "id" to st.id,
+                        "tool" to st.tool.name,
+                        "classifiedShape" to classifiedShape,
+                        "colorHex" to st.colorHex,
+                        "colorName" to SpatialMapGenerator.describeHexColor(st.colorHex),
+                        "strokeWidth" to st.strokeWidth,
+                        "opacity" to st.opacity,
+                        "isFilledLoop" to st.isFilledLoop,
+                        "fillColorHex" to st.fillColorHex,
+                        "fillColorName" to st.fillColorHex?.takeIf { it.isNotBlank() }?.let { SpatialMapGenerator.describeHexColor(it) },
+                        "pctCoords" to SpatialMapGenerator.describePercentCoords(cx, cy, w, h),
+                        "alignment" to SpatialMapGenerator.describeBoxAlignment(minX, minY, maxX, maxY, w, h),
+                        "label" to (st.semanticLabel?.takeIf { it.isNotBlank() } ?: "unlabelled"),
+                        "synthesizedIntent" to SpatialMapGenerator.synthesizeStrokeIntent(st, classifiedShape, w, h, hasBaseImage),
+                        "pointCount" to st.points.size,
+                        "points" to st.points.map { p ->
+                            linkedMapOf<String, Any?>(
+                                "x" to p.x,
+                                "y" to p.y,
+                                "normX" to (p.x / w),
+                                "normY" to (p.y / h),
+                                "pressure" to p.pressure
+                            )
+                        }
+                    )
+                },
+                "texts" to allTexts.map { tx ->
+                    linkedMapOf<String, Any?>(
+                        "id" to tx.id,
+                        "text" to tx.text,
+                        "x" to tx.x,
+                        "y" to tx.y,
+                        "normX" to (tx.x / w),
+                        "normY" to (tx.y / h),
+                        "pctCoords" to SpatialMapGenerator.describePercentCoords(tx.x, tx.y, w, h),
+                        "fontSizeSp" to tx.fontSizeSp,
+                        "rotationDeg" to tx.rotationDeg,
+                        "colorHex" to tx.colorHex,
+                        "colorName" to SpatialMapGenerator.describeHexColor(tx.colorHex),
+                        "opacity" to tx.opacity,
+                        "animationStyle" to tx.animationStyle.name,
+                        "label" to tx.semantic.displayLabel("unlabelled"),
+                        "synthesizedIntent" to SpatialMapGenerator.synthesizeTextIntent(tx, w, h, allSceneShapes)
+                    )
+                },
+                "skeletonPose" to activePose?.let { pose ->
+                    linkedMapOf<String, Any?>(
+                        "id" to pose.id,
+                        "name" to pose.name,
+                        "note" to pose.note,
+                        "synthesizedPosture" to SpatialMapGenerator.synthesizePoseIntent(pose, w, h),
+                        "joints" to pose.joints.entries.sortedBy { it.key }.associate { (k, pt) ->
+                            k to linkedMapOf(
+                                "x" to pt.x,
+                                "y" to pt.y,
+                                "normX" to pt.x / w,
+                                "normY" to pt.y / h,
+                                "pctCoords" to SpatialMapGenerator.describePercentCoords(pt.x, pt.y, w, h)
+                            )
+                        }
+                    )
+                }
+            )
+        }
+    }
+
     private fun buildSlidesDeckJson(project: FramePilotProject, options: ExportOptions): String {
         val w = project.canvasWidth.coerceAtLeast(1)
         val h = project.canvasHeight.coerceAtLeast(1)
@@ -912,103 +1215,8 @@ object PackageExporter {
             val firstFrame = TimelineEngine.normalizeOrder(scene.frames).firstOrNull()
             val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
             val ascii = SpatialMapGenerator.buildVisualAsciiCanvas(w, h, orderedLayers, firstFrame, tick1States)
-
-            val layerMaps = orderedLayers.mapIndexed { zIdx, layer ->
-                val allShapes = layer.sceneShapes + firstFrame?.layerShapes?.get(layer.id).orEmpty()
-                val allStrokes = layer.sceneStrokes + firstFrame?.layerDrawings?.get(layer.id).orEmpty()
-                val bbox = SpatialMapGenerator.computeLayerBounds(layer, w, h, emptyMap(), firstFrame)
-                linkedMapOf<String, Any?>(
-                    "zIndex" to zIdx,
-                    "layerId" to layer.id,
-                    "name" to layer.name,
-                    "category" to layer.category.name,
-                    "visible" to layer.visible,
-                    "locked" to layer.locked,
-                    "opacity" to layer.opacity,
-                    "semantic" to linkedMapOf<String, Any?>(
-                        "whatIsIt" to layer.semantic.whatIsIt,
-                        "represents" to layer.semantic.represents,
-                        "roleInDesign" to layer.semantic.whatIsItDoing,
-                        "whereLocated" to layer.semantic.whereLocated,
-                        "inFrontOf" to layer.semantic.inFrontOf,
-                        "behind" to layer.semantic.behind,
-                        "displayLabel" to layer.semantic.displayLabel("unlabelled")
-                    ),
-                    "boundingBox" to bbox?.let { b ->
-                        linkedMapOf<String, Any?>(
-                            "minX" to b.minX,
-                            "minY" to b.minY,
-                            "maxX" to b.maxX,
-                            "maxY" to b.maxY,
-                            "centerX" to b.centerX,
-                            "centerY" to b.centerY,
-                            "normMinX" to b.minX / w,
-                            "normMinY" to b.minY / h,
-                            "normMaxX" to b.maxX / w,
-                            "normMaxY" to b.maxY / h
-                        )
-                    },
-                    "shapes" to allShapes.map { s ->
-                        linkedMapOf<String, Any?>(
-                            "id" to s.id,
-                            "shapeType" to s.shapeType.name,
-                            "x" to s.x,
-                            "y" to s.y,
-                            "width" to s.width,
-                            "height" to s.height,
-                            "normX" to s.x / w,
-                            "normY" to s.y / h,
-                            "normWidth" to s.width / w,
-                            "normHeight" to s.height / h,
-                            "rotationDeg" to s.rotationDeg,
-                            "strokeColorHex" to s.strokeColorHex,
-                            "strokeWidth" to s.strokeWidth,
-                            "filled" to s.filled,
-                            "fillColorHex" to s.fillColorHex,
-                            "opacity" to s.opacity,
-                            "label" to s.semantic.displayLabel("unlabelled")
-                        )
-                    },
-                    "strokes" to allStrokes.map { st ->
-                        linkedMapOf<String, Any?>(
-                            "id" to st.id,
-                            "tool" to st.tool.name,
-                            "colorHex" to st.colorHex,
-                            "strokeWidth" to st.strokeWidth,
-                            "opacity" to st.opacity,
-                            "isFilledLoop" to st.isFilledLoop,
-                            "fillColorHex" to st.fillColorHex,
-                            "label" to (st.semanticLabel?.takeIf { it.isNotBlank() } ?: "unlabelled"),
-                            "pointCount" to st.points.size,
-                            "points" to st.points.map { p ->
-                                linkedMapOf<String, Any?>(
-                                    "x" to p.x,
-                                    "y" to p.y,
-                                    "normX" to (p.x / w),
-                                    "normY" to (p.y / h),
-                                    "pressure" to p.pressure
-                                )
-                            }
-                        )
-                    },
-                    "texts" to layer.sceneTexts.map { tx ->
-                        linkedMapOf<String, Any?>(
-                            "id" to tx.id,
-                            "text" to tx.text,
-                            "x" to tx.x,
-                            "y" to tx.y,
-                            "normX" to (tx.x / w),
-                            "normY" to (tx.y / h),
-                            "fontSizeSp" to tx.fontSizeSp,
-                            "rotationDeg" to tx.rotationDeg,
-                            "colorHex" to tx.colorHex,
-                            "opacity" to tx.opacity,
-                            "label" to tx.semantic.displayLabel("unlabelled")
-                        )
-                    }
-                )
-            }
-
+            val layerMaps = buildLayerDeckMaps(project, scene, orderedLayers, firstFrame, emptyMap())
+            val palette = collectScenePalette(scene)
             val combinedNotes = buildList {
                 if (scene.notes.isNotBlank()) add(scene.notes.trim())
                 val frameNote = firstFrame?.note?.trim().orEmpty()
@@ -1016,32 +1224,34 @@ object PackageExporter {
                     add(frameNote)
                 }
             }.joinToString(" | ")
+            val relationships = SpatialMapGenerator.computeSpatialRelationships(project, scene, firstFrame, emptyMap())
             linkedMapOf<String, Any?>(
                 "slideNumber" to (idx + 1),
                 "orderIndex" to idx,
                 "slideId" to scene.id,
                 "name" to scene.name,
                 "notes" to combinedNotes,
-                "background" to linkedMapOf<String, Any?>(
-                    "type" to scene.background.type.name,
-                    "primaryColorHex" to scene.background.primaryColorHex,
-                    "secondaryColorHex" to scene.background.secondaryColorHex,
-                    "gradientAngleDeg" to scene.background.gradientAngleDeg,
-                    "imageUri" to scene.background.imageUri,
-                    "textureNote" to scene.background.textureNote,
-                    "environmentDescription" to scene.background.environmentDescription,
-                    "elementsDescription" to scene.background.elementsDescription
+                "background" to buildBackgroundExportMap(scene),
+                "palette" to palette,
+                "paletteDetailed" to palette.map { hex ->
+                    linkedMapOf("hex" to hex, "colorName" to SpatialMapGenerator.describeHexColor(hex))
+                },
+                "structuralLayout" to linkedMapOf(
+                    "layoutSummary" to SpatialMapGenerator.synthesizeSceneLayoutSummary(project, scene, orderedLayers, firstFrame, emptyMap()),
+                    "spatialRelationships" to relationships,
+                    "visibleLayerCount" to orderedLayers.count { it.visible }
                 ),
-                "palette" to collectScenePalette(scene),
                 "visualAsciiMap" to ascii,
                 "layers" to layerMaps
             )
         }
 
+        val pageMode = if (orderedSlides.size <= 1) "SINGLE_PAGE_STATIC_GRAPHIC" else "MULTI_PAGE_STATIC_DECK"
         val deckMap = linkedMapOf<String, Any?>(
             "schema" to "https://framepilot.studio/schemas/static-slides-deck-v1.json",
             "schemaVersion" to CURRENT_SCHEMA_VERSION,
             "deliverableType" to "MULTI_PAGE_STATIC_SLIDES",
+            "pageMode" to pageMode,
             "isAnimated" to false,
             "projectId" to project.id,
             "projectName" to project.name,
@@ -1053,10 +1263,123 @@ object PackageExporter {
             "creativeBrief" to project.creativeBrief,
             "sketchAsDirectionOnly" to options.sketchAsDirectionOnly,
             "externalStyleGuideNote" to options.externalStyleGuideNote,
+            "creativeDirection" to buildCreativeDirectionMap(project, options),
+            "schemaDocumentation" to buildSchemaDocumentation(isStaticGraphic = true),
             "slideCount" to orderedSlides.size,
             "slides" to slideMaps
         )
         return anyMapAdapter.toJson(deckMap)
+    }
+
+    private fun buildAnimationDeckJson(project: FramePilotProject, options: ExportOptions): String {
+        val w = project.canvasWidth.coerceAtLeast(1)
+        val h = project.canvasHeight.coerceAtLeast(1)
+        val orderedScenes = project.scenes.sortedBy { it.orderIndex }
+
+        val sceneMaps = orderedScenes.mapIndexed { idx, scene ->
+            val orderedLayers = scene.orderedLayers()
+            val orderedFrames = TimelineEngine.normalizeOrder(scene.frames)
+            val firstFrame = orderedFrames.firstOrNull()
+            val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
+            val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
+            val ascii = SpatialMapGenerator.buildVisualAsciiCanvas(w, h, orderedLayers, firstFrame, tick1States)
+            val layerMaps = buildLayerDeckMaps(project, scene, orderedLayers, firstFrame, activePosesByLayer)
+            val palette = collectScenePalette(scene)
+            val relationships = SpatialMapGenerator.computeSpatialRelationships(project, scene, firstFrame, activePosesByLayer)
+
+            linkedMapOf<String, Any?>(
+                "sceneNumber" to (idx + 1),
+                "orderIndex" to idx,
+                "sceneId" to scene.id,
+                "name" to scene.name,
+                "durationMs" to scene.effectiveDurationMs(project.fps),
+                "totalExposureTicks" to scene.totalExposureTicks(),
+                "transitionOut" to "HARD_CUT_0MS",
+                "notes" to scene.notes,
+                "background" to buildBackgroundExportMap(scene),
+                "palette" to palette,
+                "paletteDetailed" to palette.map { hex ->
+                    linkedMapOf("hex" to hex, "colorName" to SpatialMapGenerator.describeHexColor(hex))
+                },
+                "structuralLayout" to linkedMapOf(
+                    "layoutSummary" to SpatialMapGenerator.synthesizeSceneLayoutSummary(project, scene, orderedLayers, firstFrame, activePosesByLayer),
+                    "spatialRelationships" to relationships,
+                    "visibleLayerCount" to orderedLayers.count { it.visible }
+                ),
+                "visualAsciiMap" to ascii,
+                "layers" to layerMaps,
+                "frames" to orderedFrames.mapIndexed { fIdx, f ->
+                    linkedMapOf<String, Any?>(
+                        "celNumber" to (fIdx + 1),
+                        "frameId" to f.id,
+                        "exposureFrames" to f.exposureFrames,
+                        "layerExposures" to f.layerExposures,
+                        "note" to f.note,
+                        "celStrokeCount" to f.layerDrawings.values.sumOf { it.size },
+                        "celShapeCount" to f.layerShapes.values.sumOf { it.size },
+                        "celPoseCount" to f.layerPoses.size
+                    )
+                },
+                "motionTracks" to scene.motionTracks.map { tr ->
+                    linkedMapOf<String, Any?>(
+                        "id" to tr.id,
+                        "name" to tr.name,
+                        "targetId" to tr.targetId,
+                        "targetType" to tr.targetType.name,
+                        "actionType" to tr.actionType.name,
+                        "startTimeMs" to tr.startTimeMs,
+                        "durationMs" to tr.durationMs,
+                        "easing" to tr.easing.name,
+                        "repeatCount" to tr.repeatCount,
+                        "pingPong" to tr.pingPong,
+                        "description" to tr.description
+                    )
+                },
+                "cameraTrack" to linkedMapOf<String, Any?>(
+                    "directionSummary" to scene.cameraTrack.directionSummary,
+                    "keyframeCount" to scene.cameraTrack.keyframes.size,
+                    "keyframes" to scene.cameraTrack.keyframes.sortedBy { it.timeMs }.map { k ->
+                        linkedMapOf(
+                            "timeMs" to k.timeMs,
+                            "panX" to k.panX,
+                            "panY" to k.panY,
+                            "zoom" to k.zoom,
+                            "rotationDeg" to k.rotationDeg,
+                            "note" to k.note
+                        )
+                    }
+                ),
+                "audioPlan" to linkedMapOf<String, Any?>(
+                    "voiceoverText" to scene.audioPlan.voiceoverText,
+                    "captionsText" to scene.audioPlan.captionsText,
+                    "musicTrackNote" to scene.audioPlan.musicTrackNote
+                )
+            )
+        }
+
+        val animMap = linkedMapOf<String, Any?>(
+            "schema" to "https://framepilot.studio/schemas/animation-deck-v1.json",
+            "schemaVersion" to CURRENT_SCHEMA_VERSION,
+            "deliverableType" to "ANIMATION_REEL",
+            "isAnimated" to true,
+            "projectId" to project.id,
+            "projectName" to project.name,
+            "projectType" to project.projectType.name,
+            "canvasWidth" to project.canvasWidth,
+            "canvasHeight" to project.canvasHeight,
+            "aspectRatio" to project.aspectRatioLabel,
+            "fps" to project.fps,
+            "totalDurationMs" to project.totalDurationMs,
+            "coordinateSystem" to "origin=(0,0) top-left, +X right (0..${project.canvasWidth}, norm 0..1), +Y down (0..${project.canvasHeight}, norm 0..1)",
+            "creativeBrief" to project.creativeBrief,
+            "sketchAsDirectionOnly" to options.sketchAsDirectionOnly,
+            "externalStyleGuideNote" to options.externalStyleGuideNote,
+            "creativeDirection" to buildCreativeDirectionMap(project, options),
+            "schemaDocumentation" to buildSchemaDocumentation(isStaticGraphic = false),
+            "sceneCount" to orderedScenes.size,
+            "scenes" to sceneMaps
+        )
+        return anyMapAdapter.toJson(animMap)
     }
 
     private fun buildSchemaJson(project: FramePilotProject): String {
@@ -1069,8 +1392,9 @@ object PackageExporter {
             "deliverableRule" to if (project.isStaticGraphic) {
                 "STATIC_GRAPHIC: Multi-page static slide deck bundled in slides-deck.json; ignore FPS, frame exposure holds, motionTracks, and cameraTrack."
             } else {
-                "Frames are ordered strictly by ascending orderIndex; visible number = sorted index + 1."
-            }
+                "ANIMATION: Animation reel bundled in animation-deck.json & project.json; frames are ordered strictly by ascending orderIndex; visible number = sorted index + 1."
+            },
+            "schemaDocumentation" to buildSchemaDocumentation(isStaticGraphic = project.isStaticGraphic)
         )
         return anyMapAdapter.toJson(map)
     }
@@ -1089,6 +1413,7 @@ object PackageExporter {
         )
         if (project.isStaticGraphic) {
             map["slideCount"] = project.scenes.size
+            map["staticPageMode"] = if (project.scenes.size <= 1) "single_page_static" else "multi_page_slide_deck"
         } else {
             map["fps"] = project.fps
             map["sceneCount"] = project.scenes.size

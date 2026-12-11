@@ -1053,5 +1053,126 @@ class CanvasMotionAndExportTests {
         assertTrue(spatial.contains("Simple AI Quick-Read Summary (Easy Read for Any Model)"))
         assertTrue(spatial.contains("1080×1920 px"))
     }
+
+    @Test
+    fun `deterministic export eliminates guesswork on blank inputs across single-page static, multi-page deck, and animation reel`() {
+        // 1. Single-page static graphic with blank brief, blank notes, unlabelled layers, unlabelled shapes/strokes/text, and base image
+        val blankStatic = SampleProjects.createBlankProject(
+            name = "Minimal Markup",
+            width = 1080,
+            height = 1350,
+            aspectLabel = "4:5",
+            fps = 1,
+            projectType = com.example.domain.model.ProjectType.STATIC_GRAPHIC,
+            creativeBrief = "",
+            initialImageUri = "file:///tmp/hero_photo.png"
+        )
+        val topLayer = blankStatic.scenes.single().layers.last().copy(
+            name = "Layer 2",
+            semantic = SemanticInfo(), // intentionally blank
+            sceneShapes = listOf(
+                SceneShape(
+                    id = "s-cta",
+                    layerId = blankStatic.scenes.single().layers.last().id,
+                    shapeType = ShapeType.RECTANGLE,
+                    x = 240f,
+                    y = 1020f,
+                    width = 600f,
+                    height = 120f,
+                    strokeColorHex = "#FF6B5B",
+                    fillColorHex = "#FF6B5B",
+                    filled = true
+                ),
+                SceneShape(
+                    id = "s-arrow",
+                    layerId = blankStatic.scenes.single().layers.last().id,
+                    shapeType = ShapeType.ARROW,
+                    x = 500f,
+                    y = 820f,
+                    width = 80f,
+                    height = 160f,
+                    strokeColorHex = "#4EA8FF"
+                )
+            ),
+            sceneTexts = listOf(
+                SceneText(
+                    id = "t-cta",
+                    layerId = blankStatic.scenes.single().layers.last().id,
+                    text = "SIGN UP",
+                    x = 460f,
+                    y = 1065f,
+                    colorHex = "#FFFFFF"
+                )
+            ),
+            sceneStrokes = listOf(
+                DrawingStroke(
+                    id = "st-underline",
+                    layerId = blankStatic.scenes.single().layers.last().id,
+                    colorHex = "#FFD15C",
+                    points = listOf(StrokePoint(240f, 300f), StrokePoint(840f, 300f))
+                )
+            )
+        )
+        val singleStatic = blankStatic.copy(
+            scenes = listOf(
+                blankStatic.scenes.single().copy(
+                    layers = listOf(blankStatic.scenes.single().layers.first(), topLayer)
+                )
+            )
+        )
+
+        val singlePkg = PackageExporter.generatePackage(singleStatic)
+        val singlePrompt = singlePkg.files.getValue("OPENCODE-PROMPT.md")
+        val singleDeckJson = singlePkg.files.getValue("slides-deck.json")
+
+        // Strict system rules + clear separation of Creative Direction vs Structural Geometry
+        assertTrue(singlePrompt.contains("SYSTEM EXECUTION RULES (READ FIRST — STRICT AI AGENT CONTRACT)"))
+        assertTrue(singlePrompt.contains("Single-Page Static Graphic (1 standalone slide)"))
+        assertTrue(singlePrompt.contains("### A. Creative & Aesthetic Direction"))
+        assertTrue(singlePrompt.contains("### B. Structural Geometry & Spatial Relationships"))
+        assertTrue(singlePrompt.contains("Auto-Synthesized Overview"))
+        val singleSpatial = singlePkg.files.getValue("sketches/spatial-map.md")
+        assertTrue(singleSpatial.contains("## A. Creative & Aesthetic Direction"))
+        assertTrue(singleSpatial.contains("## B. Structural Geometry Blueprint"))
+        assertTrue(singleSpatial.contains("Spatial Relationships & Composition Flow"))
+
+        // Graceful synthesis for unlabelled items + color names + spatial relationships + alignment
+        assertTrue(singlePrompt.contains("coral-red") || singlePrompt.contains("red"))
+        assertTrue(singlePrompt.contains("sits inside") || singlePrompt.contains("container/badge framing"))
+        assertTrue(singlePrompt.contains("directs visual flow") && singlePrompt.contains("directional pointer/callout arrow"))
+        assertTrue(singleDeckJson.contains("\"pageMode\": \"SINGLE_PAGE_STATIC_GRAPHIC\""))
+        assertTrue(singleDeckJson.contains("\"schemaDocumentation\""))
+        assertTrue(singleDeckJson.contains("\"synthesizedIntent\""))
+        assertTrue(singleDeckJson.contains("\"spatialRelationships\""))
+        assertTrue(singleDeckJson.contains("\"colorName\""))
+        assertTrue(singleDeckJson.contains("\"alignment\""))
+        assertTrue(singleDeckJson.contains("\"creativeDirection\""))
+        assertTrue(singleDeckJson.contains("\"structuralLayout\""))
+
+        // 2. Multi-page static deck marks MULTI_PAGE_STATIC_DECK
+        val secondSlide = singleStatic.scenes.single().copy(id = "slide-2", orderIndex = 1, name = "Slide 2")
+        val multiDeckPkg = PackageExporter.generatePackage(singleStatic.copy(scenes = listOf(singleStatic.scenes.single(), secondSlide)))
+        assertTrue(multiDeckPkg.files.getValue("slides-deck.json").contains("\"pageMode\": \"MULTI_PAGE_STATIC_DECK\""))
+        assertTrue(multiDeckPkg.files.getValue("OPENCODE-PROMPT.md").contains("Multi-Page Static Deck (2 ordered slides)"))
+
+        // 3. Animation reel exports unified animation-deck.json with matching schemaDocumentation & deterministic synthesis
+        val anim = SampleProjects.createParkButterflySample()
+        val animPkg = PackageExporter.generatePackage(anim)
+        assertTrue(animPkg.files.containsKey("animation-deck.json"))
+        val animPrompt = animPkg.files.getValue("OPENCODE-PROMPT.md")
+        val animJson = animPkg.files.getValue("animation-deck.json")
+        assertTrue(animPrompt.contains("SYSTEM EXECUTION RULES (READ FIRST — STRICT AI AGENT CONTRACT)"))
+        assertTrue(animPrompt.contains("Unified Animation Reel JSON Specification (`animation-deck.json`)"))
+        assertTrue(animPrompt.contains("### A. Creative & Aesthetic Direction"))
+        assertTrue(animPrompt.contains("### B. Structural Geometry & Spatial Relationships"))
+        assertTrue(animJson.contains("\"deliverableType\": \"ANIMATION_REEL\""))
+        assertTrue(animJson.contains("\"isAnimated\": true"))
+        assertTrue(animJson.contains("\"schemaDocumentation\""))
+        assertTrue(animJson.contains("\"synthesizedIntent\""))
+        assertTrue(animJson.contains("\"spatialRelationships\""))
+        assertTrue(animJson.contains("\"structuralLayout\""))
+        assertTrue(animPkg.files.getValue("project-schema.json").contains("\"schemaDocumentation\""))
+    }
 }
+
 

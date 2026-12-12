@@ -181,14 +181,14 @@ object SampleProjects {
             sceneShapes = listOf(treeTrunk, treeCanopy)
         )
 
-        // Stickman character strokes + 2D pose
+        // Character pose blocking strokes + 2D pose
         val headCircle = SceneShape(
             id = "shape-stickman-head",
             layerId = charLayerId,
             shapeType = ShapeType.ELLIPSE,
             x = 480f, y = 890f, width = 120f, height = 120f,
             strokeColorHex = "#22242C", fillColorHex = "#FFD15C", strokeWidth = 10f, filled = true,
-            semantic = SemanticInfo(whatIsIt = "Stickman head")
+            semantic = SemanticInfo(whatIsIt = "Character head placement guide")
         )
         val stickBody = DrawingStroke(
             id = "stroke-stickman-body",
@@ -197,7 +197,7 @@ object SampleProjects {
             colorHex = "#22242C",
             strokeWidth = 12f,
             points = listOf(pt(540f, 1010f), pt(540f, 1210f)),
-            semanticLabel = "Stickman torso"
+            semanticLabel = "Character torso posture guide"
         )
         val stickArms = DrawingStroke(
             id = "stroke-stickman-arms",
@@ -206,7 +206,7 @@ object SampleProjects {
             colorHex = "#22242C",
             strokeWidth = 11f,
             points = listOf(pt(420f, 1110f), pt(540f, 1060f), pt(670f, 990f)),
-            semanticLabel = "Stickman raised waving arms"
+            semanticLabel = "Character raised waving arms guide"
         )
         val stickLegs = DrawingStroke(
             id = "stroke-stickman-legs",
@@ -215,13 +215,13 @@ object SampleProjects {
             colorHex = "#22242C",
             strokeWidth = 12f,
             points = listOf(pt(465f, 1380f), pt(540f, 1210f), pt(615f, 1380f)),
-            semanticLabel = "Stickman standing legs"
+            semanticLabel = "Character standing legs stance guide"
         )
 
         val stickArmsFrame2 = stickArms.copy(
             id = "stroke-stickman-arms-f2",
             points = listOf(pt(420f, 1110f), pt(540f, 1060f), pt(680f, 955f)),
-            semanticLabel = "Stickman raised waving arms (wave up)"
+            semanticLabel = "Character raised waving arms guide (wave up)"
         )
 
         val charLayer = Layer(
@@ -230,7 +230,7 @@ object SampleProjects {
             category = LayerCategory.CHARACTER,
             orderIndex = 1,
             semantic = SemanticInfo(
-                whatIsIt = "Friendly stickman character",
+                whatIsIt = "Cheerful young hero character (blocked as stickman guide)",
                 represents = "Main protagonist watching a butterfly",
                 whatIsItDoing = "Standing in the park and waving",
                 whereLocated = "Center-bottom of the 9:16 frame",
@@ -281,10 +281,10 @@ object SampleProjects {
             orderIndex = 2,
             semantic = SemanticInfo(
                 whatIsIt = "Coral and yellow butterfly",
-                represents = "Playful companion flying around the stickman",
-                whatIsItDoing = "Orbiting clockwise around the stickman",
-                whereLocated = "Upper-right near stickman head",
-                howShouldItMove = "Smooth clockwise orbit around Stickman Hero"
+                represents = "Playful companion flying around the main hero",
+                whatIsItDoing = "Orbiting clockwise around the hero",
+                whereLocated = "Upper-right near hero head",
+                howShouldItMove = "Smooth clockwise orbit around hero"
             )
         )
 
@@ -374,7 +374,7 @@ object SampleProjects {
             id = "sample-frame-1",
             orderIndex = 0,
             exposureFrames = 4,
-            note = "Butterfly wings up, stickman smiles",
+            note = "Butterfly wings up, hero smiles",
             layerShapes = mapOf(
                 charLayerId to listOf(headCircle),
                 butterflyLayerId to listOf(leftWing, rightWing)
@@ -415,14 +415,14 @@ object SampleProjects {
             easing = EasingType.EASE_IN_OUT,
             orbitConfig = OrbitConfig(
                 targetId = charLayerId,
-                targetName = "Stickman Hero",
+                targetName = "Main Hero",
                 direction = OrbitDirection.CLOCKWISE,
                 radiusPx = 230f,
                 revolutions = 1f,
                 verticalSquash = 0.6f
             ),
             orientToPath = false,
-            description = "Make the butterfly fly smoothly clockwise around the Stickman Hero"
+            description = "Make the butterfly fly smoothly clockwise around the main hero"
         )
 
         val bounceTrack = MotionTrack(
@@ -490,7 +490,7 @@ object SampleProjects {
                 CameraKeyframe(id = "cam-1", timeMs = 0L, zoom = 1.0f, note = "Wide park establishing view"),
                 CameraKeyframe(id = "cam-2", timeMs = 2500L, zoom = 1.12f, panY = -40f, note = "Gentle push-in as butterfly orbits")
             ),
-            directionSummary = "Slow 12% push-in toward stickman and butterfly"
+            directionSummary = "Slow 12% push-in toward hero and butterfly"
         )
 
         val scene = Scene(
@@ -540,7 +540,7 @@ object SampleProjects {
             aspectRatioLabel = "9:16",
             fps = 24,
             scenes = listOf(scene),
-            creativeBrief = "A friendly stickman stands in a sunny park while a coral butterfly orbits around him and a blue orb morphs into a coral box."
+            creativeBrief = "A cheerful hero stands in a sunny park waving at a coral butterfly orbiting overhead while a blue orb morphs into a coral box."
         )
     }
 

@@ -143,7 +143,12 @@ object SpatialMapGenerator {
         sb.appendLine("## A. Creative & Aesthetic Direction")
         sb.appendLine("- **Project**: ${project.name} (`${project.id}`)")
         if (project.isStaticGraphic) {
-            sb.appendLine("- **Deliverable Type**: **MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT a video, reel, or animation)**")
+            val deliv = if (project.scenes.size <= 1) {
+                "**SINGLE-PAGE STATIC GRAPHIC (NOT a video, reel, or animation)**"
+            } else {
+                "**MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT a video, reel, or animation)**"
+            }
+            sb.appendLine("- **Deliverable Type**: $deliv")
             sb.appendLine("- **Mode**: ${if (project.scenes.size == 1) "Single-Page Static Graphic (1 slide)" else "Multi-Slide Static Graphic Deck (${project.scenes.size} slides)"}")
             sb.appendLine("- **Slide ID**: `${scene.id}` (Slide #${scene.orderIndex + 1} of ${project.scenes.size})")
         } else {
@@ -206,7 +211,13 @@ object SpatialMapGenerator {
         sb.appendLine()
 
         // Z-order and Depth Relationships
-        sb.appendLine("## 3. Layer Order (Back-to-Front Z-Order) & Exact Visual Geometry")
+        sb.appendLine(
+            if (sketchAsDirectionOnly) {
+                "## 3. Layer Order (Back-to-Front Z-Order) & Spatial Blocking"
+            } else {
+                "## 3. Layer Order (Back-to-Front Z-Order) & Exact Visual Geometry"
+            }
+        )
         if (orderedLayers.isEmpty()) {
             sb.appendLine("_No layers in scene._")
         } else {
@@ -218,7 +229,10 @@ object SpatialMapGenerator {
                     zIdx = zIdx,
                     layer = layer,
                     activePosesByLayer = activePosesByLayer,
-                    scene = scene
+                    scene = scene,
+                    sketchAsDirectionOnly = sketchAsDirectionOnly,
+                    includeStrokeTrace = !sketchAsDirectionOnly,
+                    omitLiteralSketchColors = sketchAsDirectionOnly
                 )
             }
         }
@@ -235,7 +249,8 @@ object SpatialMapGenerator {
         activePosesByLayer: Map<String, SkeletonPose> = emptyMap(),
         scene: Scene? = null,
         sketchAsDirectionOnly: Boolean = project.exportSketchAsDirectionOnly,
-        includeStrokeTrace: Boolean = true
+        includeStrokeTrace: Boolean = true,
+        omitLiteralSketchColors: Boolean = false
     ) {
         val w = project.canvasWidth
         val h = project.canvasHeight
@@ -246,7 +261,10 @@ object SpatialMapGenerator {
         }
         val groupNames = layer.groups.associate { it.id to it.name }
         val label = layer.semantic.displayLabel("unlabelled")
-        sb.appendLine("### Z=$zIdx — ${layer.name} [${layer.category.label}] (`${layer.id}`)")
+        val directionBadge = if (sketchAsDirectionOnly && layer.name.contains("stickman", ignoreCase = true)) {
+            " — Upgrade to Full Illustrated Character"
+        } else ""
+        sb.appendLine("### Z=$zIdx — ${layer.name} [${layer.category.label}$directionBadge] (`${layer.id}`)")
         sb.appendLine("- **Visibility**: ${layer.visible} | **Locked**: ${layer.locked} | **Opacity**: ${fmt(layer.opacity)}")
         if (!project.isStaticGraphic) {
             if (layer.effectiveIsStatic) {
@@ -313,7 +331,9 @@ object SpatialMapGenerator {
             val pctPos = describePercentCoords(bbox.centerX, bbox.centerY, w, h)
             val alignStr = describeBoxAlignment(bbox.minX, bbox.minY, bbox.maxX, bbox.maxY, w, h)
             sb.appendLine("- **Where & Alignment**: $region ($pctPos) · $alignStr · size=(${fmt(bbox.maxX - bbox.minX)}×${fmt(bbox.maxY - bbox.minY)}px)")
-            sb.appendLine("- **Exact Bounding Box**: x=[${fmt(bbox.minX)}..${fmt(bbox.maxX)}] (norm ${fmt(bbox.minX / w)}..${fmt(bbox.maxX / w)}), y=[${fmt(bbox.minY)}..${fmt(bbox.maxY)}] (norm ${fmt(bbox.minY / h)}..${fmt(bbox.maxY / h)}), center=(${fmt(bbox.centerX)}, ${fmt(bbox.centerY)})")
+            if (!sketchAsDirectionOnly) {
+                sb.appendLine("- **Exact Bounding Box**: x=[${fmt(bbox.minX)}..${fmt(bbox.maxX)}] (norm ${fmt(bbox.minX / w)}..${fmt(bbox.maxX / w)}), y=[${fmt(bbox.minY)}..${fmt(bbox.maxY)}] (norm ${fmt(bbox.minY / h)}..${fmt(bbox.maxY / h)}), center=(${fmt(bbox.centerX)}, ${fmt(bbox.centerY)})")
+            }
         }
 
         if (layer.sceneShapes.isNotEmpty()) {
@@ -321,7 +341,7 @@ object SpatialMapGenerator {
             layer.sceneShapes.forEach { s ->
                 val targetPose = RigEngine.resolveTargetPose(s.rigAttachment, layer.id, effectivePoses)
                 val deformed = RigEngine.deformShape(s, targetPose)
-                sb.appendLine("  - " + summarizeShape(deformed, w, h, groupNames, allSceneTexts))
+                sb.appendLine("  - " + summarizeShape(deformed, w, h, groupNames, allSceneTexts, isStaticGraphic = project.isStaticGraphic, omitLiteralSketchColors = omitLiteralSketchColors))
             }
         }
         if (layer.sceneTexts.isNotEmpty()) {
@@ -338,22 +358,32 @@ object SpatialMapGenerator {
             sb.appendLine("- **2D Pose Keyframe (`${activePose.name}`)**: ${activePose.note.ifBlank { "No pose note" }} — **$poseIntent**")
             if (sketchAsDirectionOnly) {
                 sb.appendLine("  - **Character Production Rule**: Treat this 2D skeleton strictly as body blocking & proportions — render a full, expressive illustrated character (hair, facial expression, outfit, shoes), NEVER a circle-head stickman or black stick lines.")
-            }
-            sb.appendLine("  - Bones: `head-neck-chest-hip`, `neck-leftShoulder-leftElbow-leftHand`, `neck-rightShoulder-rightElbow-rightHand`, `hip-leftKnee-leftFoot`, `hip-rightKnee-rightFoot`")
-            activePose.joints.entries.sortedBy { it.key }.forEach { (joint, pt) ->
-                val jPct = describePercentCoords(pt.x, pt.y, w, h)
-                sb.appendLine("  - `$joint`: (${fmt(pt.x)}, ${fmt(pt.y)}) norm=(${fmt(pt.x / w)}, ${fmt(pt.y / h)}) [$jPct]")
+                val keyJoints = listOf("head", "neck", "chest", "hip", "leftHand", "rightHand", "leftFoot", "rightFoot")
+                    .mapNotNull { j -> activePose.joints[j]?.let { "`$j`=[${describePercentCoords(it.x, it.y, w, h)}]" } }
+                    .joinToString(", ")
+                if (keyJoints.isNotBlank()) {
+                    sb.appendLine("  - **Key Joint Blocking (% canvas)**: $keyJoints")
+                }
+            } else {
+                sb.appendLine("  - Bones: `head-neck-chest-hip`, `neck-leftShoulder-leftElbow-leftHand`, `neck-rightShoulder-rightElbow-rightHand`, `hip-leftKnee-leftFoot`, `hip-rightKnee-rightFoot`")
+                activePose.joints.entries.sortedBy { it.key }.forEach { (joint, pt) ->
+                    val jPct = describePercentCoords(pt.x, pt.y, w, h)
+                    sb.appendLine("  - `$joint`: (${fmt(pt.x)}, ${fmt(pt.y)}) norm=(${fmt(pt.x / w)}, ${fmt(pt.y / h)}) [$jPct]")
+                }
             }
         }
         if (layer.sceneStrokes.isNotEmpty()) {
-            sb.appendLine("- **Stroke Catalogue (${layer.sceneStrokes.size} strokes)**:")
+            sb.appendLine(
+                if (sketchAsDirectionOnly) "- **Blocking & Accent Guides (${layer.sceneStrokes.size} strokes)**:"
+                else "- **Stroke Catalogue (${layer.sceneStrokes.size} strokes)**:"
+            )
             if (sketchAsDirectionOnly) {
-                sb.appendLine("  - _Direction-only strokes: treat as blocking/accent guides and upgrade rough lines (hills, horizon, stick limbs, underlines) into cohesive polished artwork._")
+                sb.appendLine("  - _Direction-only strokes: treat as blocking/accent guides and upgrade rough lines (hills, horizon, stick limbs, underlines, boxes) into cohesive polished artwork._")
             }
             layer.sceneStrokes.forEach { st ->
                 val targetPose = RigEngine.resolveTargetPose(st.rigAttachment, layer.id, effectivePoses)
                 val deformed = RigEngine.deformStroke(st, targetPose, w, h)
-                sb.appendLine("  - " + summarizeStroke(deformed, w, h, maxPolylinePts, groupNames, hasBaseImage, includeTrace = includeStrokeTrace))
+                sb.appendLine("  - " + summarizeStroke(deformed, w, h, maxPolylinePts, groupNames, hasBaseImage, includeTrace = includeStrokeTrace, omitLiteralSketchColors = omitLiteralSketchColors))
             }
         }
         sb.appendLine()
@@ -364,7 +394,9 @@ object SpatialMapGenerator {
         w: Int,
         h: Int,
         groupNames: Map<String, String> = emptyMap(),
-        textsInScene: List<SceneText> = emptyList()
+        textsInScene: List<SceneText> = emptyList(),
+        isStaticGraphic: Boolean = true,
+        omitLiteralSketchColors: Boolean = false
     ): String {
         val label = shape.semantic.displayLabel("unlabelled")
         val cx = shape.x + shape.width / 2f
@@ -376,11 +408,15 @@ object SpatialMapGenerator {
         val minY = min(shape.y, shape.y + shape.height)
         val maxY = max(shape.y, shape.y + shape.height)
         val align = describeBoxAlignment(minX, minY, maxX, maxY, w, h)
-        val intent = synthesizeShapeIntent(shape, w, h, textsInScene)
+        val intent = synthesizeShapeIntent(shape, w, h, textsInScene, isStaticGraphic = isStaticGraphic)
         val fillStr = if (shape.filled && !shape.fillColorHex.isNullOrBlank()) formatColorWithName(shape.fillColorHex) else "none"
         val groupStr = shape.groupId?.let { gid -> " group=\"${groupNames[gid] ?: gid}\"" }.orEmpty()
         val rigStr = shape.rigAttachment?.let { att -> " rigBone=`${RigEngine.displayBoneLabel(att)}`" }.orEmpty()
-        return "`${shape.id}` **${shape.shapeType.name}**: intent=\"$intent\" where=$region ($pctPos | $align), pos=(${fmt(shape.x)}, ${fmt(shape.y)}), size=(${fmt(shape.width)}×${fmt(shape.height)}px), center=(${fmt(cx)}, ${fmt(cy)}) norm=(${fmt(cx / w)}, ${fmt(cy / h)}), rot=${fmt(shape.rotationDeg)}°, stroke=${formatColorWithName(shape.strokeColorHex)} width=${fmt(shape.strokeWidth)}, fill=$fillStr, opacity=${fmt(shape.opacity)}$groupStr$rigStr, label=$label"
+        if (omitLiteralSketchColors) {
+            return "`${shape.id}` **${shape.shapeType.name}** [layout guide — upgrade to polished craft]: intent=\"$intent\", where=$region ($pctPos | $align)$groupStr$rigStr, label=$label"
+        }
+        val styleDetails = ", stroke=${formatColorWithName(shape.strokeColorHex)} width=${fmt(shape.strokeWidth)}, fill=$fillStr, opacity=${fmt(shape.opacity)}"
+        return "`${shape.id}` **${shape.shapeType.name}**: intent=\"$intent\" where=$region ($pctPos | $align), pos=(${fmt(shape.x)}, ${fmt(shape.y)}), size=(${fmt(shape.width)}×${fmt(shape.height)}px), center=(${fmt(cx)}, ${fmt(cy)}) norm=(${fmt(cx / w)}, ${fmt(cy / h)}), rot=${fmt(shape.rotationDeg)}°$styleDetails$groupStr$rigStr, label=$label"
     }
 
     fun summarizeText(
@@ -405,7 +441,8 @@ object SpatialMapGenerator {
         maxTracePoints: Int = 14,
         groupNames: Map<String, String> = emptyMap(),
         hasBaseImage: Boolean = false,
-        includeTrace: Boolean = true
+        includeTrace: Boolean = true,
+        omitLiteralSketchColors: Boolean = false
     ): String {
         val label = stroke.semanticLabel?.takeIf { it.isNotBlank() } ?: "unlabelled"
         val pts = stroke.points
@@ -428,6 +465,10 @@ object SpatialMapGenerator {
         val fillInfo = if (stroke.isFilledLoop && !stroke.fillColorHex.isNullOrBlank()) " fill=${formatColorWithName(stroke.fillColorHex)}" else ""
         val groupStr = stroke.groupId?.let { gid -> " group=\"${groupNames[gid] ?: gid}\"" }.orEmpty()
         val rigStr = stroke.rigAttachment?.let { att -> " rigBone=`${RigEngine.displayBoneLabel(att)}`" }.orEmpty()
+        if (omitLiteralSketchColors && !includeTrace) {
+            return "`${stroke.id}` [${stroke.tool.name}] shape=\"$shapeDesc\" [blocking/accent guide] intent=\"$intent\" where=$region ($pctPos | $align)$groupStr$rigStr label=$label"
+        }
+        val colorSection = if (omitLiteralSketchColors) "" else " color=${formatColorWithName(stroke.colorHex)}$fillInfo opacity=${fmt(stroke.opacity)}"
         val traceSection = if (includeTrace) {
             val traceStr = simplified.joinToString(" -> ") { p ->
                 "(${fmt(p.x)},${fmt(p.y)} | n:${fmt(p.x / w)},${fmt(p.y / h)})"
@@ -436,7 +477,7 @@ object SpatialMapGenerator {
         } else {
             " sketchPts=${pts.size}"
         }
-        return "`${stroke.id}` [${stroke.tool.name}] shape=\"$shapeDesc\" intent=\"$intent\" where=$region ($pctPos | $align) color=${formatColorWithName(stroke.colorHex)}$fillInfo opacity=${fmt(stroke.opacity)} len=${fmt(pathLen)}px span=${fmt(spanW)}×${fmt(spanH)}px bbox=[${fmt(minX)}..${fmt(maxX)}, ${fmt(minY)}..${fmt(maxY)}] norm=[${fmt(minX / w)}..${fmt(maxX / w)}, ${fmt(minY / h)}..${fmt(maxY / h)}]$groupStr$rigStr$traceSection label=$label"
+        return "`${stroke.id}` [${stroke.tool.name}] shape=\"$shapeDesc\" intent=\"$intent\" where=$region ($pctPos | $align)$colorSection len=${fmt(pathLen)}px span=${fmt(spanW)}×${fmt(spanH)}px bbox=[${fmt(minX)}..${fmt(maxX)}, ${fmt(minY)}..${fmt(maxY)}] norm=[${fmt(minX / w)}..${fmt(maxX / w)}, ${fmt(minY / h)}..${fmt(maxY / h)}]$groupStr$rigStr$traceSection label=$label"
     }
 
     private fun computePathLength(pts: List<StrokePoint>): Float {
@@ -787,7 +828,8 @@ object SpatialMapGenerator {
         shape: SceneShape,
         w: Int,
         h: Int,
-        textsInScene: List<SceneText> = emptyList()
+        textsInScene: List<SceneText> = emptyList(),
+        isStaticGraphic: Boolean = true
     ): String {
         val explicit = shape.semantic.displayLabel("").trim()
         val minX = min(shape.x, shape.x + shape.width)
@@ -800,6 +842,10 @@ object SpatialMapGenerator {
         val hPct = ((absH / h.coerceAtLeast(1)) * 100f).roundToInt()
         val cyNorm = ((minY + maxY) / 2f) / h.coerceAtLeast(1)
 
+        if (explicit.isNotBlank()) {
+            return "$explicit (${wPct}%W × ${hPct}%H)"
+        }
+
         val enclosedTexts = textsInScene.filter { tx ->
             tx.x in (minX - 24f)..(maxX + 24f) && tx.y in (minY - 24f)..(maxY + 24f)
         }
@@ -808,22 +854,31 @@ object SpatialMapGenerator {
         } else ""
 
         val geomRole = when (shape.shapeType) {
-            ShapeType.RECTANGLE -> when {
-                enclosedTexts.isNotEmpty() && wPct <= 65 && hPct <= 18 -> "button / pill / callout badge$textHint"
-                enclosedTexts.isNotEmpty() -> "content card / container box$textHint"
-                wPct >= 70 && hPct <= 22 && cyNorm < 0.30f -> "top header bar / banner frame"
-                wPct >= 70 && hPct <= 22 && cyNorm > 0.70f -> "bottom footer / CTA bar"
-                wPct >= 68 && hPct >= 62 -> "outer page border / primary canvas frame"
-                wPct <= 30 && hPct >= 55 -> "vertical sidebar / column panel"
-                shape.filled -> "solid filled rectangle / card block (${wPct}%W × ${hPct}%H)"
-                else -> "outlined rectangular region / layout placeholder (${wPct}%W × ${hPct}%H)"
+            ShapeType.RECTANGLE -> if (!isStaticGraphic && enclosedTexts.isEmpty()) {
+                "rectangular form / prop silhouette (${wPct}%W × ${hPct}%H)"
+            } else {
+                when {
+                    enclosedTexts.isNotEmpty() && wPct <= 65 && hPct <= 18 -> "button / pill / callout badge$textHint"
+                    enclosedTexts.isNotEmpty() -> "content card / container box$textHint"
+                    wPct >= 70 && hPct <= 22 && cyNorm < 0.30f -> "top header bar / banner frame"
+                    wPct >= 70 && hPct <= 22 && cyNorm > 0.70f -> "bottom footer / CTA bar"
+                    wPct >= 68 && hPct >= 62 -> "outer page border / primary canvas frame"
+                    wPct <= 30 && hPct >= 55 -> "vertical sidebar / column panel"
+                    shape.filled -> "solid filled rectangle / card block (${wPct}%W × ${hPct}%H)"
+                    else -> "outlined rectangular region / layout placeholder (${wPct}%W × ${hPct}%H)"
+                }
             }
             ShapeType.ELLIPSE -> {
                 val aspect = absW / absH.coerceAtLeast(1f)
-                if (aspect in 0.78f..1.28f) {
-                    "circular badge / avatar / spotlight ring$textHint (${wPct}%W × ${hPct}%H)"
+                if (!isStaticGraphic && enclosedTexts.isEmpty()) {
+                    if (aspect in 0.78f..1.28f) "circular form / prop (${wPct}%W × ${hPct}%H)"
+                    else "oval form / silhouette (${wPct}%W × ${hPct}%H)"
                 } else {
-                    "oval / pill highlight$textHint (${wPct}%W × ${hPct}%H)"
+                    if (aspect in 0.78f..1.28f) {
+                        "circular badge / avatar / spotlight ring$textHint (${wPct}%W × ${hPct}%H)"
+                    } else {
+                        "oval / pill highlight$textHint (${wPct}%W × ${hPct}%H)"
+                    }
                 }
             }
             ShapeType.ARROW -> {
@@ -844,9 +899,9 @@ object SpatialMapGenerator {
                 abs(shape.width) < 16f && abs(shape.height) > 40f -> "vertical separator line (${hPct}%H)"
                 else -> "diagonal connector / accent rule"
             }
-            ShapeType.POLYGON -> "geometric polygon badge / emblem$textHint (${wPct}%W × ${hPct}%H)"
+            ShapeType.POLYGON -> "geometric polygon shape$textHint (${wPct}%W × ${hPct}%H)"
         }
-        return if (explicit.isNotBlank()) "$explicit — $geomRole" else "Synthesized $geomRole (creator left label blank)"
+        return "Synthesized $geomRole (creator left label blank)"
     }
 
     fun synthesizeTextIntent(
@@ -897,7 +952,8 @@ object SpatialMapGenerator {
             shapeDesc.contains("straight") -> "hand-drawn $shapeDesc ($toolFeel, span ${spanW}%W × ${spanH}%H)$overlayHint"
             else -> "freehand $shapeDesc ($toolFeel, span ${spanW}%W × ${spanH}%H)$overlayHint"
         }
-        return if (explicit.isNotBlank()) "$explicit — $geomRole" else "Synthesized $geomRole (creator left label blank)"
+        if (explicit.isNotBlank()) return "$explicit (${spanW}%W × ${spanH}%H)"
+        return "Synthesized $geomRole (creator left label blank)"
     }
 
     fun synthesizePoseIntent(pose: SkeletonPose, w: Int, h: Int): String {
@@ -1152,27 +1208,43 @@ object SpatialMapGenerator {
                 val whereText = if (bounds != null) {
                     val region = describeRegion(bounds.centerX, bounds.centerY, w, h)
                     val pct = describePercentCoords(bounds.centerX, bounds.centerY, w, h)
-                    val align = describeBoxAlignment(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY, w, h)
                     val bw = (bounds.maxX - bounds.minX).roundToInt()
                     val bh = (bounds.maxY - bounds.minY).roundToInt()
-                    "at **$region** ($pct, $align, size ~${bw}×${bh}px)"
+                    "at **$region** ($pct, size ~${bw}×${bh}px)"
                 } else {
                     layer.semantic.whereLocated.ifBlank { "on canvas" }
                 }
                 val shapes = layer.sceneShapes + firstFrame?.layerShapes?.get(layer.id).orEmpty()
                 val strokes = layer.sceneStrokes + firstFrame?.layerDrawings?.get(layer.id).orEmpty()
+                val layerIsUnlabelled = layer.semantic.isUnlabelled()
                 val parts = buildList {
                     if (shapes.isNotEmpty()) {
-                        add("${shapes.size} shape(s): " + shapes.take(3).joinToString("; ") {
-                            synthesizeShapeIntent(it, w, h, allSceneTexts)
-                        })
+                        val shapeList = if (layerIsUnlabelled) {
+                            shapes.take(3).joinToString("; ") { synthesizeShapeIntent(it, w, h, allSceneTexts, project.isStaticGraphic) }
+                        } else {
+                            shapes.take(3).joinToString(", ") { sh ->
+                                sh.semantic.displayLabel("").ifBlank { synthesizeShapeIntent(sh, w, h, allSceneTexts, project.isStaticGraphic) }
+                            }
+                        }
+                        add("${shapes.size} shape(s): $shapeList")
                     }
                     if (strokes.isNotEmpty()) {
-                        add("${strokes.size} drawn line(s): " + strokes.take(3).joinToString("; ") { st ->
-                            val simp = simplifyPolyline(st.points, 10)
-                            val desc = classifyStrokeShape(st.points, simp, st.isFilledLoop)
-                            "$desc (${formatColorWithName(st.colorHex)})"
-                        })
+                        val strokeList = if (layerIsUnlabelled) {
+                            strokes.take(3).joinToString("; ") { st ->
+                                val simp = simplifyPolyline(st.points, 10)
+                                val desc = classifyStrokeShape(st.points, simp, st.isFilledLoop)
+                                st.semanticLabel?.takeIf { it.isNotBlank() } ?: if (sketchAsDirectionOnly) {
+                                    "$desc (blocking guide)"
+                                } else {
+                                    "$desc (${formatColorWithName(st.colorHex)})"
+                                }
+                            }
+                        } else {
+                            strokes.take(3).mapNotNull { it.semanticLabel?.takeIf { lbl -> lbl.isNotBlank() } }
+                                .joinToString(", ")
+                                .ifBlank { "${strokes.size} blocking stroke(s)" }
+                        }
+                        add("${strokes.size} drawn stroke(s): $strokeList")
                     }
                     if (layer.sceneTexts.isNotEmpty()) {
                         add("text " + layer.sceneTexts.joinToString(", ") {
@@ -1470,7 +1542,11 @@ object SpatialMapGenerator {
         return out.toString().trimEnd()
     }
 
-    fun generateFrameSequenceMarkdown(project: FramePilotProject, scene: Scene): String {
+    fun generateFrameSequenceMarkdown(
+        project: FramePilotProject,
+        scene: Scene,
+        sketchAsDirectionOnly: Boolean = project.exportSketchAsDirectionOnly
+    ): String {
         val ordered = TimelineEngine.normalizeOrder(scene.frames)
         val w = project.canvasWidth
         val h = project.canvasHeight
@@ -1482,6 +1558,9 @@ object SpatialMapGenerator {
         sb.appendLine()
         sb.appendLine("- **FPS**: ${project.fps} | **Authored Cels**: ${ordered.size} | **Total Scene Ticks**: ${scene.totalExposureTicks()}")
         sb.appendLine("- **Playback Order**: Strict Left-to-Right (`1 -> ${ordered.size}`) with independent per-layer holds")
+        if (sketchAsDirectionOnly) {
+            sb.appendLine("- **Art Direction Rule**: Treat cel drawings and 2D poses strictly as timing, action, and silhouette blocking—never trace rough sketch lines or stick figures literally.")
+        }
         if (orderedLayers.isNotEmpty()) {
             sb.appendLine()
             sb.appendLine("## Independent Layer Timing Matrix")
@@ -1527,7 +1606,7 @@ object SpatialMapGenerator {
             val totalShapes = frame.layerShapes.values.sumOf { it.size }
             sb.appendLine("- **Cel Contents**: $totalStrokes stroke(s), $totalShapes shape(s), ${frame.layerPoses.size} pose override(s)")
 
-            if (totalStrokes > 0 || totalShapes > 0 || frame.layerPoses.isNotEmpty() || tickStates.values.any { it.isStatic && it.visible && !it.hasEndedHold }) {
+            if (!sketchAsDirectionOnly && (totalStrokes > 0 || totalShapes > 0 || frame.layerPoses.isNotEmpty() || tickStates.values.any { it.isStatic && it.visible && !it.hasEndedHold })) {
                 sb.appendLine("```text")
                 sb.appendLine(buildVisualAsciiCanvas(w, h, orderedLayers, frame, tickStates))
                 sb.appendLine("```")
@@ -1538,15 +1617,23 @@ object SpatialMapGenerator {
                 if (layer?.visible == false) return@forEach
                 val layerName = layer?.name ?: layerId
                 shapes.forEach { sh ->
-                    sb.appendLine("  - [$layerName shape] " + summarizeShape(sh, w, h))
+                    sb.appendLine("  - [$layerName shape] " + summarizeShape(sh, w, h, isStaticGraphic = project.isStaticGraphic, omitLiteralSketchColors = sketchAsDirectionOnly))
                 }
             }
             frame.layerPoses.forEach { (layerId, pose) ->
                 val layer = scene.layers.find { it.id == layerId }
                 if (layer?.visible == false) return@forEach
                 val layerName = layer?.name ?: layerId
-                val jointsSummary = pose.joints.entries.sortedBy { it.key }
-                    .joinToString(", ") { (k, pt) -> "$k=(${fmt(pt.x)},${fmt(pt.y)})" }
+                val jointsSummary = if (sketchAsDirectionOnly) {
+                    val poseIntent = synthesizePoseIntent(pose, w, h)
+                    val keyJoints = listOf("head", "rightHand", "leftHand", "hip")
+                        .mapNotNull { j -> pose.joints[j]?.let { "$j=[${describePercentCoords(it.x, it.y, w, h)}]" } }
+                        .joinToString(", ")
+                    "$poseIntent ($keyJoints)"
+                } else {
+                    pose.joints.entries.sortedBy { it.key }
+                        .joinToString(", ") { (k, pt) -> "$k=(${fmt(pt.x)},${fmt(pt.y)})" }
+                }
                 sb.appendLine("  - [$layerName pose '${pose.name}']: $jointsSummary")
             }
             frame.layerDrawings.forEach { (layerId, strokes) ->
@@ -1554,7 +1641,7 @@ object SpatialMapGenerator {
                 if (layer?.visible == false) return@forEach
                 val layerName = layer?.name ?: layerId
                 strokes.forEach { st ->
-                    sb.appendLine("  - [$layerName] " + summarizeStroke(st, w, h))
+                    sb.appendLine("  - [$layerName] " + summarizeStroke(st, w, h, includeTrace = !sketchAsDirectionOnly, omitLiteralSketchColors = sketchAsDirectionOnly))
                 }
             }
             sb.appendLine()

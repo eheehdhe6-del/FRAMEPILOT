@@ -59,9 +59,9 @@ object PackageExporter {
         val warnings = SpatialMapGenerator.collectWarnings(normalized)
 
         if (normalized.isStaticGraphic) {
-            val slidesDeckJson = buildSlidesDeckJson(normalized, effectiveOptions, includeRawPoints = true)
+            val slidesDeckJson = buildSlidesDeckJson(normalized, effectiveOptions, includeRawPoints = true, includePrimitiveArrays = true)
             val promptSlidesJson = if (effectiveOptions.sketchAsDirectionOnly) {
-                buildSlidesDeckJson(normalized, effectiveOptions, includeRawPoints = false)
+                buildSlidesDeckJson(normalized, effectiveOptions, includeRawPoints = false, includePrimitiveArrays = false)
             } else slidesDeckJson
             val openCodePrompt = buildOpenCodePrompt(normalized, warnings, effectiveOptions, embeddedDeckJson = promptSlidesJson)
             files["OPENCODE-PROMPT.md"] = openCodePrompt
@@ -81,9 +81,9 @@ object PackageExporter {
                 files["assets/slide_${num}_${scene.id}.svg"] = buildSceneSvg(normalized, scene)
             }
         } else {
-            val animationDeckJson = buildAnimationDeckJson(normalized, effectiveOptions, includeRawPoints = true)
+            val animationDeckJson = buildAnimationDeckJson(normalized, effectiveOptions, includeRawPoints = true, includePrimitiveArrays = true)
             val promptAnimationJson = if (effectiveOptions.sketchAsDirectionOnly) {
-                buildAnimationDeckJson(normalized, effectiveOptions, includeRawPoints = false)
+                buildAnimationDeckJson(normalized, effectiveOptions, includeRawPoints = false, includePrimitiveArrays = false)
             } else animationDeckJson
             files["OPENCODE-PROMPT.md"] = openCodePromptWithAnimation(normalized, warnings, effectiveOptions, promptAnimationJson)
             files["animation-deck.json"] = animationDeckJson
@@ -94,7 +94,7 @@ object PackageExporter {
             files["creative-direction.md"] = buildCreativeDirection(normalized)
             files["animation-plan.md"] = buildAnimationPlan(normalized)
             files["sketches/spatial-map.md"] = buildAllSpatialMaps(normalized, effectiveOptions)
-            files["frames/frames-sequence.md"] = buildAllFramesMarkdown(normalized)
+            files["frames/frames-sequence.md"] = buildAllFramesMarkdown(normalized, effectiveOptions)
             files["layers/layers-catalogue.md"] = buildLayersCatalogue(normalized)
             files["motion/motion-specs.md"] = buildMotionSpecs(normalized)
             files["accessibility/missing-info-warnings.md"] = buildWarningsMarkdown(warnings)
@@ -287,47 +287,51 @@ object PackageExporter {
             else ->
                 "Mode is **ANIMATION / REEL** (`${orderedScenes.size}` scene(s), `${project.canvasWidth}×${project.canvasHeight}px`, `${project.fps} FPS`, `${project.totalDurationMs} ms` total). Render scenes in `orderIndex` order using Hard Cuts (0ms) between scenes."
         })
-        appendLine("2. **JSON Parsing Protocol (`$jsonFileName`)**: Parse the unified JSON specification embedded at the bottom of this prompt (or `$jsonFileName` in the package). Read `schemaDocumentation` first so every field name, unit, and rule is unambiguous.")
+        appendLine("2. **JSON Parsing Protocol (`$jsonFileName`)**: " + if (options.sketchAsDirectionOnly) {
+            "Use the compact semantic blueprint JSON at the bottom (read `schemaDocumentation` first) for layer order, bounding boxes, text copy, poses, and timing. Do NOT seek raw wireframe stroke coordinates to trace literally—render polished studio-grade visuals instead."
+        } else {
+            "Parse the unified JSON specification embedded at the bottom of this prompt (or `$jsonFileName` in the package). Read `schemaDocumentation` first so every field name, unit, and rule is unambiguous."
+        })
         appendLine("3. **Coordinate & Depth Math**: Origin `(0, 0)` is **TOP-LEFT**. Convert normalized coordinates via `xPx = normX * ${project.canvasWidth}`, `yPx = normY * ${project.canvasHeight}`. Render `layers` strictly in ascending `zIndex` order (`0` = deepest layer just above background, higher = closer to viewer). Omit any layer with `visible == false`.")
         appendLine("4. **Separate Direction vs. Geometry**: Use **Creative & Aesthetic Direction** (mood, color palette, style brief, slide/scene notes, motion intent) for visual craft, and **Structural Geometry** (`boundingBox`, `alignment`, `spatialRelationships`, `texts`, `2D pose`) for placement, proportions, and timing.")
         appendLine(
             "5. **Sketch Fidelity Rule**: " + if (options.sketchAsDirectionOnly) {
                 val styleRef = options.externalStyleGuideNote.trim().takeIf { it.isNotBlank() }?.let { " Follow creator style directive: `$it`." } ?: ""
-                "`sketchAsDirectionOnly = true` — NEVER trace stick figures, yellow-circle heads, black stick limbs, zig-zag landscape strokes, or rough brush underlines literally! Treat them strictly as placement/pose blocking and upgrade every element into **polished production illustration or clean graphic design** (full characters with hair/outfit/expression, layered atmospheric sky/hills/lighting, clean typography accents).$styleRef"
+                if (project.isStaticGraphic) {
+                    "`sketchAsDirectionOnly = true` — NEVER copy rough wireframe boxes, crude arrows, or jagged underlines literally! Treat every drawn shape and stroke strictly as layout blocking and hierarchy, and upgrade them into crisp UI cards, clean vector badges, refined dividers, and polished typography.$styleRef"
+                } else {
+                    "`sketchAsDirectionOnly = true` — NEVER trace stick figures, yellow-circle heads, black stick limbs, zig-zag landscape strokes, or rough brush underlines literally! Treat them strictly as placement/pose blocking and upgrade every element into **polished production illustration or clean graphic design** (full characters with hair/outfit/expression, layered atmospheric sky/hills/lighting, clean typography accents).$styleRef"
+                }
             } else {
                 "`sketchAsDirectionOnly = false` — Faithfully preserve the creator's drawn strokes, shapes, colors, and proportions."
             }
         )
-        appendLine("6. **Subject Truth vs. Craft Upgrade**: When creator labels or notes are blank (`unlabelled`), never invent unrelated brand names, topics, or extra headline copy—keep the creator's exact layout zones, text strings, and synthesized roles (`synthesizedIntent`)." + if (options.sketchAsDirectionOnly) " At the same time, DO enrich visual craft with full character detail, clothing, lighting, layered scenery, and shading so the final output looks studio-made rather than a rough wireframe." else "")
+        appendLine("6. **Subject Truth vs. Craft Upgrade**: When creator labels or notes are blank (`unlabelled`), never invent unrelated brand names, topics, or extra headline copy—keep the creator's exact layout zones, text strings, and synthesized roles (`synthesizedIntent`)." + if (options.sketchAsDirectionOnly) " At the same time, DO enrich visual craft with polished surfaces, lighting, depth, character detail, and clean styling so the final output looks studio-made rather than a rough wireframe." else "")
         appendLine()
 
         if (project.isStaticGraphic) {
-            appendLine("## DELIVERABLE TYPE: MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT A VIDEO)")
-            appendLine("> **CRITICAL OUTPUT INSTRUCTION FOR OPENCODE**:")
-            if (orderedScenes.size <= 1) {
-                appendLine("> - **Single-Page Static Artboard**: Output **1 standalone static visual design/layout** (poster, flyer, social graphic, edited photo markup, or email layout) at exact dimensions **${project.canvasWidth}×${project.canvasHeight}px**—**NOT a video, reel, FPS playback, or frame-by-frame animation**.")
+            val staticHeader = if (orderedScenes.size <= 1) {
+                "## DELIVERABLE TYPE: SINGLE-PAGE STATIC GRAPHIC (NOT A VIDEO)"
             } else {
-                appendLine("> - **Multi-Page Static Artboards Only**: This unified export specifies a **${orderedScenes.size}-slide static graphic deck** (posters, carousel slides, social graphics, edited image markups, or email layouts)—**NOT a video, reel, FPS playback, or frame-by-frame animation**.")
+                "## DELIVERABLE TYPE: MULTI-PAGE STATIC GRAPHIC / SLIDE DECK (NOT A VIDEO)"
             }
-            appendLine("> - **Exact Canvas Dimensions**: Render each slide sized to **${project.canvasWidth}×${project.canvasHeight}px** (`${project.aspectRatioLabel}`).")
-            appendLine("> - **All Slides Combined in One Deck**: Process the ordered `slides` (`1..${orderedScenes.size}`) in one go below (including the unified `slides-deck.json` specification at the bottom).")
-            appendLine("> - **Do NOT invent video timelines, FPS playback, or keyframed motion**.")
+            appendLine(staticHeader)
+            if (orderedScenes.size <= 1) {
+                appendLine("> Output **1 standalone static visual design/layout** at **${project.canvasWidth}×${project.canvasHeight}px** (`${project.aspectRatioLabel}`) — **NOT a video, reel, FPS loop, or animation**.")
+            } else {
+                appendLine("> Output this **${orderedScenes.size}-slide static graphic deck** (`1..${orderedScenes.size}`) at **${project.canvasWidth}×${project.canvasHeight}px** (`${project.aspectRatioLabel}`) each — **NOT a video, reel, FPS loop, or animation**.")
+            }
             appendLine()
         }
         if (options.sketchAsDirectionOnly) {
             appendLine("## IMPORTANT: Sketch Fidelity ≠ Final Output Style (Direction Only)")
             if (project.isStaticGraphic) {
-                appendLine("> **READ FIRST — SKETCH & MARKUP ARE LAYOUT DIRECTION ONLY**:")
-                appendLine("> - **Directional Layout Blueprint Only**: Freehand strokes, boxes, circles, arrows, and callout notes below indicate **composition, placement, visual hierarchy, crop/markup focus, and typography regions**—**NOT** rough final art.")
-                appendLine("> - **Production Graphic Craft**: Render crisp typography, polished shapes/imagery, and clean layout following the creator's brief or `skill.md`.")
+                appendLine("> **READ FIRST — SKETCH & MARKUP ARE LAYOUT DIRECTION ONLY**: Rough boxes, circles, arrows, and strokes indicate **composition, hierarchy, and placement**—NOT final art. Upgrade them into crisp, production-grade graphic design following the creator's brief or `skill.md`.")
             } else {
-                appendLine("> **READ FIRST — DO NOT COPY ROUGH SKETCH OR STICKMAN STYLE**:")
-                appendLine("> - **Directional Blueprint Only**: Every rough freehand stroke, crude shape, and 2D stickman figure below is **strictly a spatial layout, character pose/blocking, relative proportion, and motion direction**—**NOT** the target visual style or final rendering quality.")
-                appendLine("> - **Never Downgrade Output to Match Sketch Simplicity**: Even if the sketch looks simple, wobbly, ugly, or stickman-like, do **NOT** render crude stick figures or rough placeholder art as the final output (unless explicitly requested).")
-                appendLine("> - **Follow External `skill.md` & Style Specs**: If the user provided a `skill.md`, design system, or visual style instructions alongside this export, **strictly follow that `skill.md` / style guide** for characters, backgrounds, shading, typography, and polish—using the FramePilot coordinates, poses, and motion tracks purely as the blueprint for *placement*, *pose*, and *movement*.")
+                appendLine("> **READ FIRST — DO NOT COPY ROUGH SKETCH OR STICKMAN STYLE**: Every rough stroke, basic shape, and 2D stickman rig below is **strictly spatial blocking, pose, scale, and motion direction**—NEVER render crude stick figures or wireframe lines as final art. Follow the creator's brief or `skill.md` for full character illustration, layered scenery, and polish.")
             }
             if (options.externalStyleGuideNote.isNotBlank()) {
-                appendLine("> - **Creator Style / `skill.md` Directive**: ${options.externalStyleGuideNote}")
+                appendLine("> **Creator Style / `skill.md` Directive**: ${options.externalStyleGuideNote}")
             }
             appendLine()
         } else {
@@ -335,14 +339,24 @@ object PackageExporter {
             appendLine()
         }
         if (project.isStaticGraphic) {
-            appendLine("> **Zero-Vision Complete Multi-Slide Specification**: Gives text-only AI models (including OpenCode) exact sight of all **${orderedScenes.size} slide(s)** in one combined deck using aspect-accurate 2D Visual ASCII Renders, base image/color backdrops, extracted palettes with human-readable color names, geometric shapes, text placements, polyline stroke markups, spatial relationships, and a complete unified `slides-deck.json` payload.")
+            val specSummary = if (options.sketchAsDirectionOnly) {
+                "Gives text-only AI models (including OpenCode) complete spatial, compositional, typography, base-image, and hierarchy direction for all **${orderedScenes.size} slide(s)** in one combined static deck."
+            } else {
+                "Gives text-only AI models (including OpenCode) exact sight of all **${orderedScenes.size} slide(s)** in one combined deck using aspect-accurate 2D Visual ASCII Renders, base image/color backdrops, extracted palettes with human-readable color names, geometric shapes, text placements, polyline stroke markups, spatial relationships, and a complete unified `slides-deck.json` payload."
+            }
+            appendLine("> **Zero-Vision Complete Static Deck Specification**: $specSummary")
             appendLine()
-            appendLine("- **Deliverable Type**: Multi-Page Static Graphic / Slide Deck (NOT a video)")
+            appendLine("- **Deliverable Type**: ${if (orderedScenes.size <= 1) "Single-Page Static Graphic (NOT a video)" else "Multi-Page Static Graphic / Slide Deck (NOT a video)"}")
             appendLine("- **Page Layout Mode**: ${if (orderedScenes.size <= 1) "Single-Page Static Graphic (1 standalone slide)" else "Multi-Page Static Deck (${orderedScenes.size} ordered slides)"}")
             appendLine("- **Slide Count**: ${orderedScenes.size} ordered slide(s)")
             appendLine("- **Target Slide Size**: ${project.canvasWidth}×${project.canvasHeight}px (${project.aspectRatioLabel})")
         } else {
-            appendLine("> **Zero-Vision Complete Visual Specification**: This self-contained prompt gives text-only AI models (including OpenCode) exact sight of everything drawn on the canvas using an aspect-accurate 2D Visual ASCII Canvas Render, extracted color palette with color names, geometric shape classifications, simplified polyline coordinates, vector shapes, 2D skeleton joints, frame-by-frame cels, motion/camera specs, and a unified `animation-deck.json` payload.")
+            val specSummary = if (options.sketchAsDirectionOnly) {
+                "This self-contained blueprint gives text-only AI models (including OpenCode) complete spatial composition, scene narrative, character-pose blocking, theme palette, and unified motion/camera direction."
+            } else {
+                "This self-contained prompt gives text-only AI models (including OpenCode) exact sight of everything drawn on the canvas using an aspect-accurate 2D Visual ASCII Canvas Render, extracted color palette with color names, geometric shape classifications, simplified polyline coordinates, vector shapes, 2D skeleton joints, frame-by-frame cels, motion/camera specs, and a unified `animation-deck.json` payload."
+            }
+            appendLine("> **Zero-Vision Complete Visual Specification**: $specSummary")
             appendLine()
             appendLine("- **Deliverable Type**: Animation / Reel")
             appendLine("- **Target Format**: ${project.canvasWidth}×${project.canvasHeight} (${project.aspectRatioLabel}) at ${project.fps} FPS")
@@ -375,20 +389,14 @@ object PackageExporter {
             if (scene.notes.isNotBlank()) {
                 appendLine("- **Layout & Export Notes**: ${scene.notes}")
             }
-            val palette = collectScenePalette(scene)
+            val palette = collectScenePalette(scene, excludeWireframeSketchColors = options.sketchAsDirectionOnly)
             if (palette.isNotEmpty()) {
-                appendLine("- **Colors Used**: ${palette.joinToString(", ") { SpatialMapGenerator.formatColorWithName(it) }}")
+                val paletteNote = if (options.sketchAsDirectionOnly) {
+                    " _(mood & accent palette — harmonize, shade, and polish naturally; never trace raw charcoal/placeholder outlines)_"
+                } else ""
+                appendLine("- **Colors Used**: ${palette.joinToString(", ") { SpatialMapGenerator.formatColorWithName(it) }}$paletteNote")
             }
             appendLine()
-
-            appendLine("### B. Structural Geometry & Spatial Relationships")
-            val relationships = SpatialMapGenerator.computeSpatialRelationships(project, scene, firstFrame, firstFramePoses)
-            if (relationships.isNotEmpty()) {
-                relationships.forEach { rel ->
-                    appendLine("- $rel")
-                }
-                appendLine()
-            }
 
             append(
                 SpatialMapGenerator.buildPlainEnglishSceneSummary(
@@ -401,6 +409,15 @@ object PackageExporter {
                 )
             )
             appendLine()
+
+            appendLine("### B. Structural Geometry & Spatial Relationships")
+            val relationships = SpatialMapGenerator.computeSpatialRelationships(project, scene, firstFrame, firstFramePoses)
+            if (relationships.isNotEmpty()) {
+                relationships.forEach { rel ->
+                    appendLine("- $rel")
+                }
+                appendLine()
+            }
             appendLine("### 2D Visual Canvas Render (What the Creator Sees)")
             if (options.sketchAsDirectionOnly) {
                 appendLine(
@@ -416,7 +433,13 @@ object PackageExporter {
             appendLine("```")
             appendLine()
 
-            appendLine("### Layers & Exact Visual Geometry (Back-to-Front Z-Order)")
+            appendLine(
+                if (options.sketchAsDirectionOnly) {
+                    "### Layers & Spatial Blocking (Back-to-Front Z-Order)"
+                } else {
+                    "### Layers & Exact Visual Geometry (Back-to-Front Z-Order)"
+                }
+            )
             if (orderedLayers.isEmpty()) {
                 appendLine("_No layers in canvas._")
                 appendLine()
@@ -432,7 +455,8 @@ object PackageExporter {
                         activePosesByLayer = firstFramePoses,
                         scene = scene,
                         sketchAsDirectionOnly = options.sketchAsDirectionOnly,
-                        includeStrokeTrace = !options.sketchAsDirectionOnly
+                        includeStrokeTrace = !options.sketchAsDirectionOnly,
+                        omitLiteralSketchColors = options.sketchAsDirectionOnly
                     )
                 }
             }
@@ -464,7 +488,7 @@ object PackageExporter {
                         val holdTag = if (perLayerSummary.isNotBlank()) " [$perLayerSummary]" else ""
                         appendLine("- **Frame ${fIdx + 1}** (`${frame.id}`, ${primaryExposure} tick(s), ${startMs}ms..${endMs}ms$holdTag): $celStrokes stroke(s), $celShapes shape(s), ${frame.layerPoses.size} pose(s)${if (frame.note.isNotBlank()) " — ${frame.note}" else ""}")
                         if (celStrokes > 0 || celShapes > 0 || frame.layerPoses.isNotEmpty()) {
-                            if (fIdx > 0 || orderedFrames.size > 1) {
+                            if (!options.sketchAsDirectionOnly && (fIdx > 0 || orderedFrames.size > 1)) {
                                 appendLine("```text")
                                 appendLine(SpatialMapGenerator.buildVisualAsciiCanvas(project.canvasWidth, project.canvasHeight, orderedLayers, frame, tickStates))
                                 appendLine("```")
@@ -474,15 +498,23 @@ object PackageExporter {
                                 if (layer?.visible == false) return@forEach
                                 val layerName = layer?.name ?: layerId
                                 shapes.forEach { sh ->
-                                    appendLine("  - [$layerName cel shape] " + SpatialMapGenerator.summarizeShape(sh, project.canvasWidth, project.canvasHeight))
+                                    appendLine("  - [$layerName cel shape] " + SpatialMapGenerator.summarizeShape(sh, project.canvasWidth, project.canvasHeight, isStaticGraphic = project.isStaticGraphic, omitLiteralSketchColors = options.sketchAsDirectionOnly))
                                 }
                             }
                             frame.layerPoses.forEach { (layerId, pose) ->
                                 val layer = scene.layers.find { it.id == layerId }
                                 if (layer?.visible == false) return@forEach
                                 val layerName = layer?.name ?: layerId
-                                val jointsSummary = pose.joints.entries.sortedBy { it.key }
-                                    .joinToString(", ") { (k, pt) -> "$k=(${SpatialMapGenerator.fmt(pt.x)},${SpatialMapGenerator.fmt(pt.y)})" }
+                                val poseIntent = SpatialMapGenerator.synthesizePoseIntent(pose, project.canvasWidth, project.canvasHeight)
+                                val jointsSummary = if (options.sketchAsDirectionOnly) {
+                                    val keyJoints = listOf("head", "rightHand", "leftHand", "hip")
+                                        .mapNotNull { j -> pose.joints[j]?.let { "$j=[${SpatialMapGenerator.describePercentCoords(it.x, it.y, project.canvasWidth, project.canvasHeight)}]" } }
+                                        .joinToString(", ")
+                                    "$poseIntent ($keyJoints)"
+                                } else {
+                                    pose.joints.entries.sortedBy { it.key }
+                                        .joinToString(", ") { (k, pt) -> "$k=(${SpatialMapGenerator.fmt(pt.x)},${SpatialMapGenerator.fmt(pt.y)})" }
+                                }
                                 appendLine("  - [$layerName cel pose '${pose.name}']: $jointsSummary")
                             }
                             frame.layerDrawings.forEach { (layerId, strokes) ->
@@ -490,7 +522,7 @@ object PackageExporter {
                                 if (layer?.visible == false) return@forEach
                                 val layerName = layer?.name ?: layerId
                                 strokes.forEach { st ->
-                                    appendLine("  - [$layerName cel stroke] " + SpatialMapGenerator.summarizeStroke(st, project.canvasWidth, project.canvasHeight, maxTracePoints = 12, includeTrace = !options.sketchAsDirectionOnly))
+                                    appendLine("  - [$layerName cel stroke] " + SpatialMapGenerator.summarizeStroke(st, project.canvasWidth, project.canvasHeight, maxTracePoints = 12, includeTrace = !options.sketchAsDirectionOnly, omitLiteralSketchColors = options.sketchAsDirectionOnly))
                                 }
                             }
                         }
@@ -546,13 +578,23 @@ object PackageExporter {
             appendLine()
         }
         if (project.isStaticGraphic) {
-            val deckJson = embeddedDeckJson ?: buildSlidesDeckJson(project, options, includeRawPoints = !options.sketchAsDirectionOnly)
+            val deckJson = embeddedDeckJson ?: buildSlidesDeckJson(
+                project,
+                options,
+                includeRawPoints = !options.sketchAsDirectionOnly,
+                includePrimitiveArrays = !options.sketchAsDirectionOnly
+            )
             appendLine("## Unified Multi-Slide Deck JSON Specification (`slides-deck.json`)")
             appendLine("```json")
             appendLine(deckJson)
             appendLine("```")
         } else {
-            val animJson = embeddedDeckJson ?: buildAnimationDeckJson(project, options, includeRawPoints = !options.sketchAsDirectionOnly)
+            val animJson = embeddedDeckJson ?: buildAnimationDeckJson(
+                project,
+                options,
+                includeRawPoints = !options.sketchAsDirectionOnly,
+                includePrimitiveArrays = !options.sketchAsDirectionOnly
+            )
             appendLine("## Unified Animation Reel JSON Specification (`animation-deck.json`)")
             appendLine("```json")
             appendLine(animJson)
@@ -562,7 +604,7 @@ object PackageExporter {
             appendLine()
             appendLine("## FINAL VISUAL CRAFT CHECK (READ LAST BEFORE GENERATING)")
             if (project.isStaticGraphic) {
-                appendLine("- **Polished Static Graphic Only**: Render crisp typography, balanced cards/badges, clean photography framing, and cohesive color polish—NEVER raw rough strokes or wireframe boxes.")
+                appendLine("- **Never Output Raw Sketch Wireframes**: Upgrade rough drawn rectangles into polished UI cards/containers with clean spacing, radii, and elevation; upgrade rough circles/ellipses into crisp badges, avatars, or spotlight accents; upgrade hand-drawn arrows and underlines into clean vector directional connectors and refined editorial typography emphasis; frame any imported base photo cleanly.")
             } else {
                 appendLine("- **Never Output Stickmen or Raw Sketch Strokes**: Upgrade any stick figure or 2D pose into a **fully illustrated, appealing character** (hair, eyes/expression, shirt/vest, pants, shoes) following the exact pose & motion; upgrade simple horizon/mountain strokes into **layered scenic hills, soft sky sun/clouds, and textured meadow depth**; upgrade hand-drawn underlines into **clean editorial typography emphasis**.")
             }
@@ -604,31 +646,62 @@ object PackageExporter {
         }
     }
 
-    private fun collectScenePalette(scene: Scene): List<String> {
+    private fun collectScenePalette(
+        scene: Scene,
+        excludeWireframeSketchColors: Boolean = false
+    ): List<String> {
+        val wireframeDarks = setOf("#22242C", "#000000", "#111111", "#1A1A1A", "#212121")
+        fun isPlaceholderWireframeColor(hex: String, isCharacterOrUnfilled: Boolean): Boolean {
+            if (!excludeWireframeSketchColors) return false
+            val upper = hex.trim().uppercase()
+            return isCharacterOrUnfilled && upper in wireframeDarks
+        }
+
         val colors = linkedSetOf<String>()
         colors.add(scene.background.primaryColorHex)
         if (scene.background.type == BackgroundType.GRADIENT) {
             colors.add(scene.background.secondaryColorHex)
         }
         scene.orderedLayers().forEach { layer ->
+            val isCharLayer = layer.category == com.example.domain.model.LayerCategory.CHARACTER || layer.skeletonPose != null
             layer.sceneStrokes.forEach { st ->
-                colors.add(st.colorHex)
+                if (!isPlaceholderWireframeColor(st.colorHex, isCharacterOrUnfilled = isCharLayer || !st.isFilledLoop)) {
+                    colors.add(st.colorHex)
+                }
                 if (st.isFilledLoop && !st.fillColorHex.isNullOrBlank()) colors.add(st.fillColorHex)
             }
             layer.sceneShapes.forEach { sh ->
-                colors.add(sh.strokeColorHex)
-                if (sh.filled && !sh.fillColorHex.isNullOrBlank()) colors.add(sh.fillColorHex)
+                if (!isPlaceholderWireframeColor(sh.strokeColorHex, isCharacterOrUnfilled = isCharLayer || !sh.filled)) {
+                    colors.add(sh.strokeColorHex)
+                }
+                if (sh.filled && !sh.fillColorHex.isNullOrBlank() && !(excludeWireframeSketchColors && isCharLayer && sh.id.contains("stickman", ignoreCase = true))) {
+                    colors.add(sh.fillColorHex)
+                }
             }
             layer.sceneTexts.forEach { tx -> colors.add(tx.colorHex) }
         }
         scene.frames.forEach { f ->
-            f.layerDrawings.values.flatten().forEach { st ->
-                colors.add(st.colorHex)
-                if (st.isFilledLoop && !st.fillColorHex.isNullOrBlank()) colors.add(st.fillColorHex)
+            f.layerDrawings.forEach { (layerId, strokes) ->
+                val layer = scene.layers.find { it.id == layerId }
+                val isCharLayer = layer?.category == com.example.domain.model.LayerCategory.CHARACTER || layer?.skeletonPose != null || f.layerPoses.containsKey(layerId)
+                strokes.forEach { st ->
+                    if (!isPlaceholderWireframeColor(st.colorHex, isCharacterOrUnfilled = isCharLayer || !st.isFilledLoop)) {
+                        colors.add(st.colorHex)
+                    }
+                    if (st.isFilledLoop && !st.fillColorHex.isNullOrBlank()) colors.add(st.fillColorHex)
+                }
             }
-            f.layerShapes.values.flatten().forEach { sh ->
-                colors.add(sh.strokeColorHex)
-                if (sh.filled && !sh.fillColorHex.isNullOrBlank()) colors.add(sh.fillColorHex)
+            f.layerShapes.forEach { (layerId, shapes) ->
+                val layer = scene.layers.find { it.id == layerId }
+                val isCharLayer = layer?.category == com.example.domain.model.LayerCategory.CHARACTER || layer?.skeletonPose != null || f.layerPoses.containsKey(layerId)
+                shapes.forEach { sh ->
+                    if (!isPlaceholderWireframeColor(sh.strokeColorHex, isCharacterOrUnfilled = isCharLayer || !sh.filled)) {
+                        colors.add(sh.strokeColorHex)
+                    }
+                    if (sh.filled && !sh.fillColorHex.isNullOrBlank() && !(excludeWireframeSketchColors && isCharLayer && sh.id.contains("stickman", ignoreCase = true))) {
+                        colors.add(sh.fillColorHex)
+                    }
+                }
             }
         }
         return colors.filter { it.isNotBlank() }
@@ -710,9 +783,15 @@ object PackageExporter {
         }
     }
 
-    private fun buildAllFramesMarkdown(project: FramePilotProject): String = buildString {
+    private fun buildAllFramesMarkdown(project: FramePilotProject, options: ExportOptions): String = buildString {
         project.scenes.sortedBy { it.orderIndex }.forEach { scene ->
-            appendLine(SpatialMapGenerator.generateFrameSequenceMarkdown(project, scene))
+            appendLine(
+                SpatialMapGenerator.generateFrameSequenceMarkdown(
+                    project = project,
+                    scene = scene,
+                    sketchAsDirectionOnly = options.sketchAsDirectionOnly
+                )
+            )
         }
     }
 
@@ -981,25 +1060,35 @@ object PackageExporter {
         Types.newParameterizedType(Map::class.java, String::class.java, Any::class.java)
     ).indent("  ")
 
-    private fun buildSchemaDocumentation(isStaticGraphic: Boolean): Map<String, Any?> = linkedMapOf(
-        "coordinateConvention" to "Top-left origin (0,0). +X goes right (0..canvasWidth, normX 0..1), +Y goes down (0..canvasHeight, normY 0..1). Convert norm to pixels via norm * canvasWidth/canvasHeight.",
-        "zOrderRule" to "Layers in `layers` are sorted by `zIndex` ascending (0 = deepest foreground layer above background; highest zIndex = topmost overlay). Skip layers where `visible == false`.",
-        "colorFormat" to "Hex color strings (#RRGGBB) paired with deterministic English `colorName` / `fillColorName` descriptions.",
-        "sketchInterpretation" to "When `sketchAsDirectionOnly` is true, treat strokes, basic shapes, and poses as spatial layout/motion direction and render high-craft assets matching `creativeDirection` or `externalStyleGuideNote`.",
-        "zeroGuessworkRule" to "Items without creator labels have `displayLabel = 'unlabelled'` plus deterministic `synthesizedIntent` and `structuralLayout` fields describing exact geometry, alignment, and spatial relationships—keep subjects/copy faithful while upgrading visual craft when `sketchAsDirectionOnly` is true.",
-        "modeSpecificRule" to if (isStaticGraphic) {
-            "Static Graphic / Slide Deck: `isAnimated` is false. Render independent static artboards from `slides` in `orderIndex` order. Do NOT generate FPS playback or motion."
-        } else {
-            "Animation Reel: `isAnimated` is true. Evaluate `scenes` sequentially (`orderIndex` 0..N-1) at `fps` using Hard Cut (0ms) between scenes, independent per-layer `timing` (`holdFrames` / `frames`), `motionTracks`, and `cameraTrack`."
-        },
-        "fieldDescriptions" to linkedMapOf(
+    private fun buildSchemaDocumentation(
+        isStaticGraphic: Boolean,
+        includePrimitiveArrays: Boolean = true
+    ): Map<String, Any?> {
+        val fieldDocs = linkedMapOf<String, Any?>(
             "structuralLayout" to "Synthesized layout summary, spatial relationships (Z-stacking, text-in-shape enclosures, vertical visual flow, arrows, image markup overlays).",
             "boundingBox" to "Pixel (`minX/minY/maxX/maxY/centerX/centerY/widthPx/heightPx`), normalized (`0..1`), and English `alignment` for the layer or element.",
-            "shapes" to "Geometric primitives (RECTANGLE, ELLIPSE, LINE, ARROW, POLYGON) with pixel/norm bounds, colorName, fillColorName, and synthesizedIntent.",
-            "strokes" to "Freehand/polygonal strokes with classified `shapeType` (straight line, closed circle, oval, curved arc, etc.), `colorName`, simplified keypoint `points`, and `synthesizedIntent`.",
             "texts" to "Typography items with `text`, `fontSizeSp`, pixel/norm coords, `colorName`, `animationStyle`, and `synthesizedIntent`."
         )
-    )
+        if (includePrimitiveArrays) {
+            fieldDocs["shapes"] = "Geometric primitives (RECTANGLE, ELLIPSE, LINE, ARROW, POLYGON) with pixel/norm bounds, colorName, fillColorName, and synthesizedIntent."
+            fieldDocs["strokes"] = "Freehand/polygonal strokes with classified `shapeType` (straight line, closed circle, oval, curved arc, etc.), `colorName`, and `synthesizedIntent`."
+        } else {
+            fieldDocs["blockingSummary"] = "Direction-only craft upgrade directive replacing raw primitive stroke/shape arrays so rough blocking is elevated to polished production quality."
+        }
+        return linkedMapOf(
+            "coordinateConvention" to "Top-left origin (0,0). +X goes right (0..canvasWidth, normX 0..1), +Y goes down (0..canvasHeight, normY 0..1). Convert norm to pixels via norm * canvasWidth/canvasHeight.",
+            "zOrderRule" to "Layers in `layers` are sorted by `zIndex` ascending (0 = deepest foreground layer above background; highest zIndex = topmost overlay). Skip layers where `visible == false`.",
+            "colorFormat" to "Hex color strings (#RRGGBB) paired with deterministic English `colorName` / `fillColorName` descriptions.",
+            "sketchInterpretation" to "When `sketchAsDirectionOnly` is true, treat strokes, basic shapes, and poses as spatial layout/motion direction and render high-craft assets matching `creativeDirection` or `externalStyleGuideNote`.",
+            "zeroGuessworkRule" to "Items without creator labels have `displayLabel = 'unlabelled'` plus deterministic `synthesizedIntent` and `structuralLayout` fields describing exact geometry, alignment, and spatial relationships—keep subjects/copy faithful while upgrading visual craft when `sketchAsDirectionOnly` is true.",
+            "modeSpecificRule" to if (isStaticGraphic) {
+                "Static Graphic / Slide Deck: `isAnimated` is false. Render independent static artboards from `slides` in `orderIndex` order. Do NOT generate FPS playback or motion."
+            } else {
+                "Animation Reel: `isAnimated` is true. Evaluate `scenes` sequentially (`orderIndex` 0..N-1) at `fps` using Hard Cut (0ms) between scenes, independent per-layer `timing` (`holdFrames` / `frames`), `motionTracks`, and `cameraTrack`."
+            },
+            "fieldDescriptions" to fieldDocs
+        )
+    }
 
     private fun buildCreativeDirectionMap(project: FramePilotProject, options: ExportOptions): Map<String, Any?> {
         val orderedScenes = project.scenes.sortedBy { it.orderIndex }
@@ -1049,7 +1138,8 @@ object PackageExporter {
         firstFrame: com.example.domain.model.AnimationFrame?,
         activePosesByLayer: Map<String, com.example.domain.model.SkeletonPose>,
         includeRawPoints: Boolean = true,
-        sketchAsDirectionOnly: Boolean = false
+        sketchAsDirectionOnly: Boolean = false,
+        includePrimitiveArrays: Boolean = true
     ): List<Map<String, Any?>> {
         val w = project.canvasWidth.coerceAtLeast(1)
         val h = project.canvasHeight.coerceAtLeast(1)
@@ -1121,74 +1211,94 @@ object PackageExporter {
                         "alignment" to SpatialMapGenerator.describeBoxAlignment(b.minX, b.minY, b.maxX, b.maxY, w, h)
                     )
                 },
-                "shapes" to allShapes.map { s ->
-                    val cx = s.x + s.width / 2f
-                    val cy = s.y + s.height / 2f
-                    linkedMapOf<String, Any?>(
-                        "id" to s.id,
-                        "shapeType" to s.shapeType.name,
-                        "x" to s.x,
-                        "y" to s.y,
-                        "width" to s.width,
-                        "height" to s.height,
-                        "normX" to s.x / w,
-                        "normY" to s.y / h,
-                        "normWidth" to s.width / w,
-                        "normHeight" to s.height / h,
-                        "pctCoords" to SpatialMapGenerator.describePercentCoords(cx, cy, w, h),
-                        "alignment" to SpatialMapGenerator.describeBoxAlignment(s.x, s.y, s.x + s.width, s.y + s.height, w, h),
-                        "rotationDeg" to s.rotationDeg,
-                        "strokeColorHex" to s.strokeColorHex,
-                        "strokeColorName" to SpatialMapGenerator.describeHexColor(s.strokeColorHex),
-                        "strokeWidth" to s.strokeWidth,
-                        "filled" to s.filled,
-                        "fillColorHex" to s.fillColorHex,
-                        "fillColorName" to s.fillColorHex?.takeIf { it.isNotBlank() }?.let { SpatialMapGenerator.describeHexColor(it) },
-                        "opacity" to s.opacity,
-                        "label" to s.semantic.displayLabel("unlabelled"),
-                        "synthesizedIntent" to SpatialMapGenerator.synthesizeShapeIntent(s, w, h, allSceneTexts)
-                    )
-                },
-                "strokes" to allStrokes.map { st ->
-                    val simplified = SpatialMapGenerator.simplifyPolyline(st.points, 14)
-                    val classifiedShape = SpatialMapGenerator.classifyStrokeShape(st.points, simplified, st.isFilledLoop)
-                    val minX = st.points.minOfOrNull { it.x } ?: 0f
-                    val maxX = st.points.maxOfOrNull { it.x } ?: 0f
-                    val minY = st.points.minOfOrNull { it.y } ?: 0f
-                    val maxY = st.points.maxOfOrNull { it.y } ?: 0f
-                    val cx = (minX + maxX) / 2f
-                    val cy = (minY + maxY) / 2f
-                    linkedMapOf<String, Any?>(
-                        "id" to st.id,
-                        "tool" to st.tool.name,
-                        "classifiedShape" to classifiedShape,
-                        "colorHex" to st.colorHex,
-                        "colorName" to SpatialMapGenerator.describeHexColor(st.colorHex),
-                        "opacity" to st.opacity,
-                        "isFilledLoop" to st.isFilledLoop,
-                        "fillColorHex" to st.fillColorHex,
-                        "fillColorName" to st.fillColorHex?.takeIf { it.isNotBlank() }?.let { SpatialMapGenerator.describeHexColor(it) },
-                        "pctCoords" to SpatialMapGenerator.describePercentCoords(cx, cy, w, h),
-                        "alignment" to SpatialMapGenerator.describeBoxAlignment(minX, minY, maxX, maxY, w, h),
-                        "label" to (st.semanticLabel?.takeIf { it.isNotBlank() } ?: "unlabelled"),
-                        "synthesizedIntent" to SpatialMapGenerator.synthesizeStrokeIntent(st, classifiedShape, w, h, hasBaseImage),
-                        "pointCount" to st.points.size
-                    ).apply {
-                        if (includeRawPoints) {
-                            put("strokeWidth", st.strokeWidth)
-                            put("points", st.points.map { p ->
-                                linkedMapOf<String, Any?>(
-                                    "x" to p.x,
-                                    "y" to p.y,
-                                    "normX" to (p.x / w),
-                                    "normY" to (p.y / h),
-                                    "pressure" to p.pressure
-                                )
-                            })
-                        } else if (sketchAsDirectionOnly) {
-                            put("renderRule", "BLOCKING_OR_ACCENT_ONLY_UPGRADE_TO_POLISHED_CRAFT")
+                "shapes" to if (!includePrimitiveArrays) {
+                    null
+                } else {
+                    allShapes.map { s ->
+                        val cx = s.x + s.width / 2f
+                        val cy = s.y + s.height / 2f
+                        linkedMapOf<String, Any?>(
+                            "id" to s.id,
+                            "shapeType" to s.shapeType.name,
+                            "x" to s.x,
+                            "y" to s.y,
+                            "width" to s.width,
+                            "height" to s.height,
+                            "normX" to s.x / w,
+                            "normY" to s.y / h,
+                            "normWidth" to s.width / w,
+                            "normHeight" to s.height / h,
+                            "pctCoords" to SpatialMapGenerator.describePercentCoords(cx, cy, w, h),
+                            "alignment" to SpatialMapGenerator.describeBoxAlignment(s.x, s.y, s.x + s.width, s.y + s.height, w, h),
+                            "rotationDeg" to s.rotationDeg,
+                            "strokeColorHex" to s.strokeColorHex,
+                            "strokeColorName" to SpatialMapGenerator.describeHexColor(s.strokeColorHex),
+                            "strokeWidth" to s.strokeWidth,
+                            "filled" to s.filled,
+                            "fillColorHex" to s.fillColorHex,
+                            "fillColorName" to s.fillColorHex?.takeIf { it.isNotBlank() }?.let { SpatialMapGenerator.describeHexColor(it) },
+                            "opacity" to s.opacity,
+                            "label" to s.semantic.displayLabel("unlabelled"),
+                            "synthesizedIntent" to SpatialMapGenerator.synthesizeShapeIntent(s, w, h, allSceneTexts, isStaticGraphic = project.isStaticGraphic)
+                        ).apply {
+                            if (sketchAsDirectionOnly) {
+                                put("renderRule", "BLOCKING_OR_ACCENT_ONLY_UPGRADE_TO_POLISHED_CRAFT")
+                            }
                         }
                     }
+                },
+                "strokes" to if (!includePrimitiveArrays) {
+                    null
+                } else {
+                    allStrokes.map { st ->
+                        val simplified = SpatialMapGenerator.simplifyPolyline(st.points, 14)
+                        val classifiedShape = SpatialMapGenerator.classifyStrokeShape(st.points, simplified, st.isFilledLoop)
+                        val minX = st.points.minOfOrNull { it.x } ?: 0f
+                        val maxX = st.points.maxOfOrNull { it.x } ?: 0f
+                        val minY = st.points.minOfOrNull { it.y } ?: 0f
+                        val maxY = st.points.maxOfOrNull { it.y } ?: 0f
+                        val cx = (minX + maxX) / 2f
+                        val cy = (minY + maxY) / 2f
+                        linkedMapOf<String, Any?>(
+                            "id" to st.id,
+                            "tool" to st.tool.name,
+                            "classifiedShape" to classifiedShape,
+                            "colorHex" to st.colorHex,
+                            "colorName" to SpatialMapGenerator.describeHexColor(st.colorHex),
+                            "opacity" to st.opacity,
+                            "isFilledLoop" to st.isFilledLoop,
+                            "fillColorHex" to st.fillColorHex,
+                            "fillColorName" to st.fillColorHex?.takeIf { it.isNotBlank() }?.let { SpatialMapGenerator.describeHexColor(it) },
+                            "pctCoords" to SpatialMapGenerator.describePercentCoords(cx, cy, w, h),
+                            "alignment" to SpatialMapGenerator.describeBoxAlignment(minX, minY, maxX, maxY, w, h),
+                            "label" to (st.semanticLabel?.takeIf { it.isNotBlank() } ?: "unlabelled"),
+                            "synthesizedIntent" to SpatialMapGenerator.synthesizeStrokeIntent(st, classifiedShape, w, h, hasBaseImage),
+                            "pointCount" to st.points.size
+                        ).apply {
+                            if (includeRawPoints) {
+                                put("strokeWidth", st.strokeWidth)
+                                put("points", st.points.map { p ->
+                                    linkedMapOf<String, Any?>(
+                                        "x" to p.x,
+                                        "y" to p.y,
+                                        "normX" to (p.x / w),
+                                        "normY" to (p.y / h),
+                                        "pressure" to p.pressure
+                                    )
+                                })
+                            }
+                            if (sketchAsDirectionOnly) {
+                                put("renderRule", "BLOCKING_OR_ACCENT_ONLY_UPGRADE_TO_POLISHED_CRAFT")
+                            }
+                        }
+                    }
+                },
+                "blockingSummary" to if (includePrimitiveArrays) {
+                    null
+                } else {
+                    val craftTag = if (sketchAsDirectionOnly) "BLOCKING_OR_ACCENT_ONLY_UPGRADE_TO_POLISHED_CRAFT — " else ""
+                    val targetMedium = if (project.isStaticGraphic) "polished static graphic design / UI cards & crisp typography" else "polished production illustration matching creativeDirection & externalStyleGuideNote"
+                    "${craftTag}Direction-only layout blocking (${allShapes.size} shape guide(s), ${allStrokes.size} sketch stroke(s)) — upgrade to $targetMedium following semantic & boundingBox"
                 },
                 "texts" to allTexts.map { tx ->
                     linkedMapOf<String, Any?>(
@@ -1230,7 +1340,12 @@ object PackageExporter {
         }
     }
 
-    private fun buildSlidesDeckJson(project: FramePilotProject, options: ExportOptions, includeRawPoints: Boolean = true): String {
+    private fun buildSlidesDeckJson(
+        project: FramePilotProject,
+        options: ExportOptions,
+        includeRawPoints: Boolean = true,
+        includePrimitiveArrays: Boolean = true
+    ): String {
         val w = project.canvasWidth.coerceAtLeast(1)
         val h = project.canvasHeight.coerceAtLeast(1)
         val orderedSlides = project.scenes.sortedBy { it.orderIndex }
@@ -1240,8 +1355,17 @@ object PackageExporter {
             val firstFrame = TimelineEngine.normalizeOrder(scene.frames).firstOrNull()
             val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
             val ascii = SpatialMapGenerator.buildVisualAsciiCanvas(w, h, orderedLayers, firstFrame, tick1States)
-            val layerMaps = buildLayerDeckMaps(project, scene, orderedLayers, firstFrame, emptyMap(), includeRawPoints = includeRawPoints, sketchAsDirectionOnly = options.sketchAsDirectionOnly)
-            val palette = collectScenePalette(scene)
+            val layerMaps = buildLayerDeckMaps(
+                project = project,
+                scene = scene,
+                orderedLayers = orderedLayers,
+                firstFrame = firstFrame,
+                activePosesByLayer = emptyMap(),
+                includeRawPoints = includeRawPoints,
+                sketchAsDirectionOnly = options.sketchAsDirectionOnly,
+                includePrimitiveArrays = includePrimitiveArrays
+            )
+            val palette = collectScenePalette(scene, excludeWireframeSketchColors = options.sketchAsDirectionOnly)
             val combinedNotes = buildList {
                 if (scene.notes.isNotBlank()) add(scene.notes.trim())
                 val frameNote = firstFrame?.note?.trim().orEmpty()
@@ -1275,7 +1399,7 @@ object PackageExporter {
         val deckMap = linkedMapOf<String, Any?>(
             "schema" to "https://framepilot.studio/schemas/static-slides-deck-v1.json",
             "schemaVersion" to CURRENT_SCHEMA_VERSION,
-            "deliverableType" to "MULTI_PAGE_STATIC_SLIDES",
+            "deliverableType" to if (orderedSlides.size <= 1) "SINGLE_PAGE_STATIC_GRAPHIC" else "MULTI_PAGE_STATIC_SLIDES",
             "pageMode" to pageMode,
             "isAnimated" to false,
             "projectId" to project.id,
@@ -1288,15 +1412,23 @@ object PackageExporter {
             "creativeBrief" to project.creativeBrief,
             "sketchAsDirectionOnly" to options.sketchAsDirectionOnly,
             "externalStyleGuideNote" to options.externalStyleGuideNote,
+            "blueprintNotice" to if (options.sketchAsDirectionOnly && includePrimitiveArrays) {
+                "RAW_BLOCKING_GEOMETRY_ONLY — Never trace rough shapes, stroke widths, or placeholder colors literally; upgrade to polished static graphic craft per creativeDirection."
+            } else null,
             "creativeDirection" to buildCreativeDirectionMap(project, options),
-            "schemaDocumentation" to buildSchemaDocumentation(isStaticGraphic = true),
+            "schemaDocumentation" to buildSchemaDocumentation(isStaticGraphic = true, includePrimitiveArrays = includePrimitiveArrays),
             "slideCount" to orderedSlides.size,
             "slides" to slideMaps
         )
         return anyMapAdapter.toJson(deckMap)
     }
 
-    private fun buildAnimationDeckJson(project: FramePilotProject, options: ExportOptions, includeRawPoints: Boolean = true): String {
+    private fun buildAnimationDeckJson(
+        project: FramePilotProject,
+        options: ExportOptions,
+        includeRawPoints: Boolean = true,
+        includePrimitiveArrays: Boolean = true
+    ): String {
         val w = project.canvasWidth.coerceAtLeast(1)
         val h = project.canvasHeight.coerceAtLeast(1)
         val orderedScenes = project.scenes.sortedBy { it.orderIndex }
@@ -1308,8 +1440,17 @@ object PackageExporter {
             val tick1States = TimelineEngine.evaluateSceneLayersAtTick(scene, 1)
             val activePosesByLayer = RigEngine.buildActivePosesByLayer(scene, firstFrame, tick1States)
             val ascii = SpatialMapGenerator.buildVisualAsciiCanvas(w, h, orderedLayers, firstFrame, tick1States)
-            val layerMaps = buildLayerDeckMaps(project, scene, orderedLayers, firstFrame, activePosesByLayer, includeRawPoints = includeRawPoints, sketchAsDirectionOnly = options.sketchAsDirectionOnly)
-            val palette = collectScenePalette(scene)
+            val layerMaps = buildLayerDeckMaps(
+                project,
+                scene,
+                orderedLayers,
+                firstFrame,
+                activePosesByLayer,
+                includeRawPoints = includeRawPoints,
+                sketchAsDirectionOnly = options.sketchAsDirectionOnly,
+                includePrimitiveArrays = includePrimitiveArrays
+            )
+            val palette = collectScenePalette(scene, excludeWireframeSketchColors = options.sketchAsDirectionOnly)
             val relationships = SpatialMapGenerator.computeSpatialRelationships(project, scene, firstFrame, activePosesByLayer)
 
             linkedMapOf<String, Any?>(
@@ -1399,8 +1540,11 @@ object PackageExporter {
             "creativeBrief" to project.creativeBrief,
             "sketchAsDirectionOnly" to options.sketchAsDirectionOnly,
             "externalStyleGuideNote" to options.externalStyleGuideNote,
+            "blueprintNotice" to if (options.sketchAsDirectionOnly && includePrimitiveArrays) {
+                "RAW_BLOCKING_GEOMETRY_ONLY — Never trace stickman strokes, yellow-circle heads, or placeholder outline colors literally; upgrade to polished illustration per creativeDirection."
+            } else null,
             "creativeDirection" to buildCreativeDirectionMap(project, options),
-            "schemaDocumentation" to buildSchemaDocumentation(isStaticGraphic = false),
+            "schemaDocumentation" to buildSchemaDocumentation(isStaticGraphic = false, includePrimitiveArrays = includePrimitiveArrays),
             "sceneCount" to orderedScenes.size,
             "scenes" to sceneMaps
         )

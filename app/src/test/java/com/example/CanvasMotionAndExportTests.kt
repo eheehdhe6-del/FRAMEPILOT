@@ -850,7 +850,7 @@ class CanvasMotionAndExportTests {
         assertFalse("motion/motion-specs.md must be omitted", pkg.files.containsKey("motion/motion-specs.md"))
 
         val prompt = pkg.files.getValue("OPENCODE-PROMPT.md")
-        assertTrue(prompt.contains("MULTI-PAGE STATIC GRAPHIC"))
+        assertTrue(prompt.contains("SINGLE-PAGE STATIC GRAPHIC"))
         assertTrue(prompt.contains("NOT A VIDEO"))
         assertTrue(prompt.contains("1240×1754px"))
         assertTrue(prompt.contains("speaker_photo.jpg"))
@@ -861,7 +861,7 @@ class CanvasMotionAndExportTests {
 
         assertTrue("slides-deck.json must exist for static graphic projects", pkg.files.containsKey("slides-deck.json"))
         val deckJson = pkg.files.getValue("slides-deck.json")
-        assertTrue(deckJson.contains("\"deliverableType\": \"MULTI_PAGE_STATIC_SLIDES\""))
+        assertTrue(deckJson.contains("\"deliverableType\": \"SINGLE_PAGE_STATIC_GRAPHIC\""))
         assertTrue(deckJson.contains("\"isAnimated\": false"))
         assertTrue(deckJson.contains("\"slideCount\": 1"))
         assertTrue(deckJson.contains("\"DESIGN SUMMIT\""))
@@ -1174,24 +1174,51 @@ class CanvasMotionAndExportTests {
         assertTrue(animJson.contains("\"points\""))
         assertTrue(animPkg.files.getValue("project-schema.json").contains("\"schemaDocumentation\""))
 
-        // Weak/free model craft protection: direction-only prompt strips raw stroke trace/points & anti-craft wording
+        // Weak/free model craft protection: direction-only prompts strip raw primitive arrays, trace/points, and placeholder colors across BOTH static and animation modes
+        assertTrue(singlePrompt.contains("BLOCKING_OR_ACCENT_ONLY_UPGRADE_TO_POLISHED_CRAFT"))
+        assertTrue(singlePrompt.contains("Never Output Raw Sketch Wireframes"))
+        assertFalse(singlePrompt.contains("\"shapes\": ["))
+        assertFalse(singlePrompt.contains("\"strokes\": ["))
+        assertFalse(singlePrompt.contains("\"points\": ["))
+        assertFalse(singlePrompt.contains("trace("))
+        assertFalse(singlePrompt.contains("width=4.0"))
+        assertTrue(singleDeckJson.contains("\"blueprintNotice\""))
+        assertFalse(singleSpatial.contains("trace("))
+        assertFalse(singleSpatial.contains("width=4.0"))
+
         assertFalse(animPrompt.contains("do not invent unauthored object"))
         assertFalse(animPrompt.contains("Do not guess or invent extra things"))
+        assertFalse(animPrompt.contains("circular badge / avatar / spotlight ring"))
         assertFalse(animPrompt.contains("trace("))
         assertFalse(animPrompt.contains("\"points\": ["))
-        assertTrue(animPrompt.contains("BLOCKING_OR_ACCENT_ONLY_UPGRADE_TO_POLISHED_CRAFT"))
+        assertFalse(animPrompt.contains("\"shapes\": ["))
+        assertFalse(animPrompt.contains("\"strokes\": ["))
+        assertFalse(animPrompt.contains("width=10.0, fill=#FFD15C"))
+        assertFalse(animPrompt.contains("raw geometry in animation-deck.json"))
+        assertTrue(animPrompt.indexOf("Simple AI Quick-Read Summary") < animPrompt.indexOf("### B. Structural Geometry & Spatial Relationships"))
+        assertTrue(animPrompt.contains("\"blockingSummary\":"))
         assertTrue(animPrompt.contains("Character Production Rule"))
         assertTrue(animPrompt.contains("FINAL VISUAL CRAFT CHECK (READ LAST BEFORE GENERATING)"))
         assertTrue(animPrompt.contains("Never Output Stickmen or Raw Sketch Strokes"))
+        assertTrue(animJson.contains("\"blueprintNotice\""))
+        assertFalse(animPkg.files.getValue("sketches/spatial-map.md").contains("trace("))
+        assertFalse(animPkg.files.getValue("frames/frames-sequence.md").contains("trace("))
 
-        // Literal mode (sketchAsDirectionOnly = false) preserves raw stroke traces & points in OPENCODE-PROMPT.md
-        val literalAnimPrompt = PackageExporter.generatePackage(
+        // Standalone animation-deck.json still preserves full primitive arrays & points
+        assertTrue(animJson.contains("\"shapes\": ["))
+        assertTrue(animJson.contains("\"strokes\": ["))
+
+        // Literal mode (sketchAsDirectionOnly = false) preserves raw stroke traces & points in OPENCODE-PROMPT.md & companion files
+        val literalAnimPkg = PackageExporter.generatePackage(
             anim,
             com.example.data.ExportOptions(sketchAsDirectionOnly = false)
-        ).files.getValue("OPENCODE-PROMPT.md")
+        )
+        val literalAnimPrompt = literalAnimPkg.files.getValue("OPENCODE-PROMPT.md")
         assertTrue(literalAnimPrompt.contains("trace("))
         assertTrue(literalAnimPrompt.contains("\"points\": ["))
         assertFalse(literalAnimPrompt.contains("FINAL VISUAL CRAFT CHECK"))
+        assertTrue(literalAnimPkg.files.getValue("sketches/spatial-map.md").contains("trace("))
+        assertTrue(literalAnimPkg.files.getValue("frames/frames-sequence.md").contains("trace("))
     }
 }
 

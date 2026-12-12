@@ -1171,7 +1171,27 @@ class CanvasMotionAndExportTests {
         assertTrue(animJson.contains("\"synthesizedIntent\""))
         assertTrue(animJson.contains("\"spatialRelationships\""))
         assertTrue(animJson.contains("\"structuralLayout\""))
+        assertTrue(animJson.contains("\"points\""))
         assertTrue(animPkg.files.getValue("project-schema.json").contains("\"schemaDocumentation\""))
+
+        // Weak/free model craft protection: direction-only prompt strips raw stroke trace/points & anti-craft wording
+        assertFalse(animPrompt.contains("do not invent unauthored object"))
+        assertFalse(animPrompt.contains("Do not guess or invent extra things"))
+        assertFalse(animPrompt.contains("trace("))
+        assertFalse(animPrompt.contains("\"points\": ["))
+        assertTrue(animPrompt.contains("BLOCKING_OR_ACCENT_ONLY_UPGRADE_TO_POLISHED_CRAFT"))
+        assertTrue(animPrompt.contains("Character Production Rule"))
+        assertTrue(animPrompt.contains("FINAL VISUAL CRAFT CHECK (READ LAST BEFORE GENERATING)"))
+        assertTrue(animPrompt.contains("Never Output Stickmen or Raw Sketch Strokes"))
+
+        // Literal mode (sketchAsDirectionOnly = false) preserves raw stroke traces & points in OPENCODE-PROMPT.md
+        val literalAnimPrompt = PackageExporter.generatePackage(
+            anim,
+            com.example.data.ExportOptions(sketchAsDirectionOnly = false)
+        ).files.getValue("OPENCODE-PROMPT.md")
+        assertTrue(literalAnimPrompt.contains("trace("))
+        assertTrue(literalAnimPrompt.contains("\"points\": ["))
+        assertFalse(literalAnimPrompt.contains("FINAL VISUAL CRAFT CHECK"))
     }
 }
 

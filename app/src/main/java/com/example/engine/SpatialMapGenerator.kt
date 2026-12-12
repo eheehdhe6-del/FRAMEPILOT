@@ -159,7 +159,7 @@ object SpatialMapGenerator {
             sb.appendLine("- **Creator Scene / Slide Notes**: ${scene.notes}")
         }
         sb.appendLine(styleModeLine)
-        sb.appendLine("- **Semantic Honesty Rule**: FramePilot does NOT invent object recognition. Any stroke or layer without a creator-authored description is explicitly marked `unlabelled` alongside an explicit geometric synthesis (`synthesizedIntent`), while its exact shape, dimensions, color, and polyline path are preserved.")
+        sb.appendLine("- **Semantic Honesty Rule**: FramePilot never invents missing creator labels—unlabelled items are marked `unlabelled` alongside deterministic layout synthesis (`synthesizedIntent`)." + if (sketchAsDirectionOnly) " Keep layout, text copy, and placements accurate while upgrading placeholder sketches into polished artwork." else "")
         sb.appendLine()
 
         // Background section
@@ -233,7 +233,9 @@ object SpatialMapGenerator {
         layer: Layer,
         maxPolylinePts: Int = 14,
         activePosesByLayer: Map<String, SkeletonPose> = emptyMap(),
-        scene: Scene? = null
+        scene: Scene? = null,
+        sketchAsDirectionOnly: Boolean = project.exportSketchAsDirectionOnly,
+        includeStrokeTrace: Boolean = true
     ) {
         val w = project.canvasWidth
         val h = project.canvasHeight
@@ -334,6 +336,9 @@ object SpatialMapGenerator {
         if (activePose != null) {
             val poseIntent = synthesizePoseIntent(activePose, w, h)
             sb.appendLine("- **2D Pose Keyframe (`${activePose.name}`)**: ${activePose.note.ifBlank { "No pose note" }} — **$poseIntent**")
+            if (sketchAsDirectionOnly) {
+                sb.appendLine("  - **Character Production Rule**: Treat this 2D skeleton strictly as body blocking & proportions — render a full, expressive illustrated character (hair, facial expression, outfit, shoes), NEVER a circle-head stickman or black stick lines.")
+            }
             sb.appendLine("  - Bones: `head-neck-chest-hip`, `neck-leftShoulder-leftElbow-leftHand`, `neck-rightShoulder-rightElbow-rightHand`, `hip-leftKnee-leftFoot`, `hip-rightKnee-rightFoot`")
             activePose.joints.entries.sortedBy { it.key }.forEach { (joint, pt) ->
                 val jPct = describePercentCoords(pt.x, pt.y, w, h)
@@ -342,10 +347,13 @@ object SpatialMapGenerator {
         }
         if (layer.sceneStrokes.isNotEmpty()) {
             sb.appendLine("- **Stroke Catalogue (${layer.sceneStrokes.size} strokes)**:")
+            if (sketchAsDirectionOnly) {
+                sb.appendLine("  - _Direction-only strokes: treat as blocking/accent guides and upgrade rough lines (hills, horizon, stick limbs, underlines) into cohesive polished artwork._")
+            }
             layer.sceneStrokes.forEach { st ->
                 val targetPose = RigEngine.resolveTargetPose(st.rigAttachment, layer.id, effectivePoses)
                 val deformed = RigEngine.deformStroke(st, targetPose, w, h)
-                sb.appendLine("  - " + summarizeStroke(deformed, w, h, maxPolylinePts, groupNames, hasBaseImage))
+                sb.appendLine("  - " + summarizeStroke(deformed, w, h, maxPolylinePts, groupNames, hasBaseImage, includeTrace = includeStrokeTrace))
             }
         }
         sb.appendLine()
@@ -396,7 +404,8 @@ object SpatialMapGenerator {
         h: Int,
         maxTracePoints: Int = 14,
         groupNames: Map<String, String> = emptyMap(),
-        hasBaseImage: Boolean = false
+        hasBaseImage: Boolean = false,
+        includeTrace: Boolean = true
     ): String {
         val label = stroke.semanticLabel?.takeIf { it.isNotBlank() } ?: "unlabelled"
         val pts = stroke.points
@@ -419,10 +428,15 @@ object SpatialMapGenerator {
         val fillInfo = if (stroke.isFilledLoop && !stroke.fillColorHex.isNullOrBlank()) " fill=${formatColorWithName(stroke.fillColorHex)}" else ""
         val groupStr = stroke.groupId?.let { gid -> " group=\"${groupNames[gid] ?: gid}\"" }.orEmpty()
         val rigStr = stroke.rigAttachment?.let { att -> " rigBone=`${RigEngine.displayBoneLabel(att)}`" }.orEmpty()
-        val traceStr = simplified.joinToString(" -> ") { p ->
-            "(${fmt(p.x)},${fmt(p.y)} | n:${fmt(p.x / w)},${fmt(p.y / h)})"
+        val traceSection = if (includeTrace) {
+            val traceStr = simplified.joinToString(" -> ") { p ->
+                "(${fmt(p.x)},${fmt(p.y)} | n:${fmt(p.x / w)},${fmt(p.y / h)})"
+            }
+            " width=${fmt(stroke.strokeWidth)} trace(${pts.size}pts->${simplified.size}kpts)=$traceStr"
+        } else {
+            " sketchPts=${pts.size}"
         }
-        return "`${stroke.id}` [${stroke.tool.name}] shape=\"$shapeDesc\" intent=\"$intent\" where=$region ($pctPos | $align) color=${formatColorWithName(stroke.colorHex)}$fillInfo width=${fmt(stroke.strokeWidth)} opacity=${fmt(stroke.opacity)} len=${fmt(pathLen)}px span=${fmt(spanW)}×${fmt(spanH)}px bbox=[${fmt(minX)}..${fmt(maxX)}, ${fmt(minY)}..${fmt(maxY)}] norm=[${fmt(minX / w)}..${fmt(maxX / w)}, ${fmt(minY / h)}..${fmt(maxY / h)}]$groupStr$rigStr trace(${pts.size}pts->${simplified.size}kpts)=$traceStr label=$label"
+        return "`${stroke.id}` [${stroke.tool.name}] shape=\"$shapeDesc\" intent=\"$intent\" where=$region ($pctPos | $align) color=${formatColorWithName(stroke.colorHex)}$fillInfo opacity=${fmt(stroke.opacity)} len=${fmt(pathLen)}px span=${fmt(spanW)}×${fmt(spanH)}px bbox=[${fmt(minX)}..${fmt(maxX)}, ${fmt(minY)}..${fmt(maxY)}] norm=[${fmt(minX / w)}..${fmt(maxX / w)}, ${fmt(minY / h)}..${fmt(maxY / h)}]$groupStr$rigStr$traceSection label=$label"
     }
 
     private fun computePathLength(pts: List<StrokePoint>): Float {
@@ -883,7 +897,7 @@ object SpatialMapGenerator {
             shapeDesc.contains("straight") -> "hand-drawn $shapeDesc ($toolFeel, span ${spanW}%W × ${spanH}%H)$overlayHint"
             else -> "freehand $shapeDesc ($toolFeel, span ${spanW}%W × ${spanH}%H)$overlayHint"
         }
-        return if (explicit.isNotBlank()) "$explicit — $geomRole" else "Synthesized $geomRole (creator left label blank; do not invent unauthored object)"
+        return if (explicit.isNotBlank()) "$explicit — $geomRole" else "Synthesized $geomRole (creator left label blank)"
     }
 
     fun synthesizePoseIntent(pose: SkeletonPose, w: Int, h: Int): String {
@@ -1123,7 +1137,7 @@ object SpatialMapGenerator {
         appendLine(
             "- **How to draw it**: " + if (sketchAsDirectionOnly) {
                 val styleExtra = externalStyleGuideNote.trim().takeIf { it.isNotBlank() }?.let { " Style guide: $it" } ?: ""
-                "The sketches below are a **layout & pose guide only** — render polished final artwork, NOT rough stick figures or messy lines.$styleExtra"
+                "The sketches below are **layout, pose, and motion blocking only** — ALWAYS upgrade stick figures, basic shapes, single-line horizons/mountains, and rough underlines into **polished, expressive illustration or clean design** (full characters with clothing/hair/expression, layered atmospheric scenery/sun/clouds/lighting, and crisp accents; NEVER draw literal stickmen or raw black outlines).$styleExtra"
             } else {
                 "Keep the exact hand-drawn look, strokes, and colors described below."
             }
@@ -1190,7 +1204,11 @@ object SpatialMapGenerator {
         } else {
             appendLine("  3. Apply the movements, frame timings, and camera zoom/pan listed below.")
         }
-        appendLine("  4. Do not guess or invent extra things for items marked `unlabelled` — follow the exact shapes, colors, alignments, and synthesized roles as written.")
+        if (sketchAsDirectionOnly) {
+            appendLine("  4. Keep the subjects, text strings, placements, and timings from steps 1–3 faithful (never invent unrelated topics or extra copy), while **upgrading every stickman, basic shape, and rough line into rich, polished production artwork** (NEVER copy raw stick figures, yellow-circle heads, or wobbly outlines literally).")
+        } else {
+            appendLine("  4. Faithfully preserve the exact drawn strokes, shapes, colors, and hand-drawn sketch style as written.")
+        }
     }
 
     fun computeLayerBounds(

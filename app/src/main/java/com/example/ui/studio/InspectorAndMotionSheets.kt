@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -117,6 +120,7 @@ fun AiInspectorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 680.dp,
         containerColor = colors.surface,
         contentColor = colors.ink
     ) {
@@ -126,6 +130,7 @@ fun AiInspectorSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 24.dp)
+                .imePadding()
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -315,6 +320,7 @@ fun MotionActionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 680.dp,
         containerColor = colors.surface,
         contentColor = colors.ink
     ) {
@@ -324,6 +330,7 @@ fun MotionActionSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 24.dp)
+                .imePadding()
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -645,7 +652,8 @@ fun PoseEditorPanel(
     viewModel: StudioViewModel,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    maxPanelHeight: Dp = 200.dp
+    maxPanelHeight: Dp = 200.dp,
+    isSidePanel: Boolean = false
 ) {
     val project = state.project ?: return
     val layer = state.selectedLayer ?: return
@@ -680,18 +688,30 @@ fun PoseEditorPanel(
     Surface(
         color = colors.surface,
         border = BorderStroke(1.dp, colors.border),
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        shape = if (isSidePanel) {
+            RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)
+        } else {
+            RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+        },
         shadowElevation = 10.dp,
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (isSidePanel) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
             .testTag("pose_editor_panel")
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxPanelHeight)
+                .then(
+                    if (isSidePanel) {
+                        Modifier
+                            .fillMaxHeight()
+                            .displayCutoutPadding()
+                    } else {
+                        Modifier.heightIn(max = maxPanelHeight)
+                    }
+                )
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -1171,6 +1191,7 @@ fun ScenePlannerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 680.dp,
         containerColor = colors.surface,
         contentColor = colors.ink
     ) {
@@ -1180,6 +1201,7 @@ fun ScenePlannerSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 24.dp)
+                .imePadding()
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1440,14 +1462,17 @@ fun ColorAndBrushSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 680.dp,
         containerColor = colors.surface,
         contentColor = colors.ink
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
+                .imePadding()
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -1558,6 +1583,7 @@ fun StaticDesignBriefSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 680.dp,
         containerColor = colors.surface,
         contentColor = colors.ink
     ) {
@@ -1567,6 +1593,7 @@ fun StaticDesignBriefSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 24.dp)
+                .imePadding()
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

@@ -161,8 +161,13 @@ object SpatialMapGenerator {
         sb.appendLine("## 1. Background & Environment")
         sb.appendLine("- **Type**: ${scene.background.type.label}")
         sb.appendLine("- **Primary Color**: `${scene.background.primaryColorHex}` | **Secondary Color**: `${scene.background.secondaryColorHex}`")
+        if (!scene.background.videoUri.isNullOrBlank()) {
+            val durInfo = if (scene.background.videoDurationMs > 0L) " (${scene.background.videoDurationMs}ms)" else ""
+            sb.appendLine("- **Imported Reference Video**: `${scene.background.videoUri}`$durInfo (sketches and annotations sit on top of this video)")
+        }
         if (!scene.background.imageUri.isNullOrBlank()) {
-            sb.appendLine("- **Imported Base Image / Photo**: `${scene.background.imageUri}` (sketches and annotations sit on top of this image)")
+            val label = if (!scene.background.videoUri.isNullOrBlank()) "Extracted Video Poster Frame" else "Imported Base Image / Photo"
+            sb.appendLine("- **$label**: `${scene.background.imageUri}` (sketches and annotations sit on top of this visual)")
         }
         if (scene.background.textureNote.isNotBlank()) {
             sb.appendLine("- **Texture / Atmosphere**: ${scene.background.textureNote}")
@@ -612,7 +617,17 @@ object SpatialMapGenerator {
         val bgSummary = scene.background.environmentDescription.ifBlank {
             "${scene.background.type.label} colored ${scene.background.primaryColorHex}"
         }
-        appendLine("- **Background**: $bgSummary (base color `${scene.background.primaryColorHex}`${if (!scene.background.imageUri.isNullOrBlank()) ", imported image: `${scene.background.imageUri}`" else ""}).")
+        val mediaSuffix = buildString {
+            if (!scene.background.videoUri.isNullOrBlank()) {
+                append(", imported video: `${scene.background.videoUri}`")
+                if (scene.background.videoDurationMs > 0L) append(" (${scene.background.videoDurationMs}ms)")
+            }
+            if (!scene.background.imageUri.isNullOrBlank()) {
+                val kind = if (!scene.background.videoUri.isNullOrBlank()) "poster image" else "imported image"
+                append(", $kind: `${scene.background.imageUri}`")
+            }
+        }
+        appendLine("- **Background**: $bgSummary (base color `${scene.background.primaryColorHex}`$mediaSuffix).")
         appendLine(
             "- **How to draw it**: " + if (sketchAsDirectionOnly) {
                 val styleExtra = externalStyleGuideNote.trim().takeIf { it.isNotBlank() }?.let { " Style guide: $it" } ?: ""

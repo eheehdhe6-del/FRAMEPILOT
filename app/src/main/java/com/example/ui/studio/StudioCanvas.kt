@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -116,7 +117,7 @@ import com.example.engine.RigEngine
 import com.example.engine.TimelineEngine
 import com.example.ui.components.drawShapeItem
 import com.example.ui.components.drawStrokeItem
-import com.example.ui.components.rememberSceneBackgroundBitmap
+import com.example.ui.components.rememberSceneBackdropBitmap
 import com.example.ui.components.renderSceneDocument
 import com.example.ui.theme.StudioTheme
 import kotlinx.coroutines.delay
@@ -154,7 +155,10 @@ fun StudioCanvas(
     var holdSnappedKind by remember { mutableStateOf<QuickShapeKind?>(null) }
 
     val latestState by rememberUpdatedState(state)
-    val bgImageBitmap = rememberSceneBackgroundBitmap(scene.background.imageUri)
+    val bgImageBitmap = rememberSceneBackdropBitmap(
+        background = scene.background,
+        playheadTimeMs = if (state.isStaticProject) 0L else state.playheadTimeMs
+    )
 
     LaunchedEffect(
         canvasSize,
@@ -740,10 +744,15 @@ fun StudioCanvas(
         } else {
             Modifier
         }
+        val hudLeftInsetsModifier = if (state.isCanvasFullscreen) {
+            hudInsetsModifier
+        } else {
+            Modifier.displayCutoutPadding()
+        }
 
         // Top-Left Active Layer, Fullscreen Controls & Recording Path Pills
         Column(
-            modifier = hudInsetsModifier
+            modifier = hudLeftInsetsModifier
                 .align(Alignment.TopStart)
                 .padding(start = 8.dp, top = 8.dp, end = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),

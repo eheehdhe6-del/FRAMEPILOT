@@ -60,6 +60,7 @@ enum class BackgroundType(val label: String) {
     SOLID("Solid Color"),
     GRADIENT("Gradient Sky/Backdrop"),
     IMAGE("Reference / Photo"),
+    VIDEO("Reference Video"),
     ENVIRONMENT_LAYERS("Layered Environment")
 }
 
@@ -211,6 +212,8 @@ data class BackgroundSpec(
     val secondaryColorHex: String = "#E4F1FF",
     val gradientAngleDeg: Float = 90f,
     val imageUri: String? = null,
+    val videoUri: String? = null,
+    val videoDurationMs: Long = 0L,
     val textureNote: String = "",
     val environmentDescription: String = "",
     val elementsDescription: List<String> = emptyList()

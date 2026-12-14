@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,7 +78,8 @@ fun NewProjectSheet(
         fps: Int,
         startTutorial: Boolean,
         creativeBrief: String,
-        initialImageUri: Uri?
+        initialImageUri: Uri?,
+        initialVideoUri: Uri?
     ) -> Unit
 ) {
     val colors = StudioTheme.colors
@@ -90,11 +94,24 @@ fun NewProjectSheet(
     var startTutorial by remember { mutableStateOf(false) }
     var creativeBrief by remember { mutableStateOf("") }
     var pickedImageUri by remember { mutableStateOf<Uri?>(null) }
+    var pickedVideoUri by remember { mutableStateOf<Uri?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) pickedImageUri = uri
+        if (uri != null) {
+            pickedImageUri = uri
+            pickedVideoUri = null
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedVideoUri = uri
+            pickedImageUri = null
+        }
     }
 
     val visiblePresets = remember(projectType) {
@@ -122,6 +139,7 @@ fun NewProjectSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 680.dp,
         containerColor = colors.surface
     ) {
         Column(
@@ -130,8 +148,9 @@ fun NewProjectSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp)
+                .imePadding()
                 .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
@@ -399,46 +418,12 @@ fun NewProjectSheet(
                         .testTag("static_brief_input"),
                     shape = RoundedCornerShape(14.dp)
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (pickedImageUri != null) colors.mint else colors.border
-                        ),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("new_project_import_image_button")
-                    ) {
-                        Icon(
-                            Icons.Rounded.Image,
-                            contentDescription = null,
-                            tint = if (pickedImageUri != null) colors.mint else colors.sky,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (pickedImageUri != null) "Base Photo Ready (Tap to change)" else "Import Base Image (Optional)",
-                            color = colors.ink
-                        )
-                    }
-                    if (pickedImageUri != null) {
-                        IconButton(onClick = { pickedImageUri = null }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Remove imported image", tint = colors.inkSlate)
-                        }
-                    }
-                }
             } else {
                 Text("Frame Rate (FPS)", style = MaterialTheme.typography.titleSmall, color = colors.ink)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf(12 to "12 FPS · Sketch", 24 to "24 FPS · Smooth", 30 to "30 FPS · Reels").forEach { (fps, label) ->
                         FilterChip(
                             selected = selectedFps == fps,
@@ -482,6 +467,81 @@ fun NewProjectSheet(
                 }
             }
 
+            // Optional Base Media Import (either Image OR Video) available in BOTH modes
+            Text(
+                "Import Reference Media (Optional)",
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.ink
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (pickedImageUri != null) colors.mint else colors.border
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("new_project_import_image_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.Image,
+                        contentDescription = null,
+                        tint = if (pickedImageUri != null) colors.mint else colors.sky,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (pickedImageUri != null) "Image Ready ✓" else "Import Image",
+                        color = colors.ink,
+                        maxLines = 1
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (pickedVideoUri != null) colors.mint else colors.border
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("new_project_import_video_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.VideoFile,
+                        contentDescription = null,
+                        tint = if (pickedVideoUri != null) colors.mint else colors.lavender,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (pickedVideoUri != null) "Video Ready ✓" else "Import Video",
+                        color = colors.ink,
+                        maxLines = 1
+                    )
+                }
+
+                if (pickedImageUri != null || pickedVideoUri != null) {
+                    IconButton(onClick = {
+                        pickedImageUri = null
+                        pickedVideoUri = null
+                    }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Remove imported media", tint = colors.inkSlate)
+                    }
+                }
+            }
+
             Button(
                 onClick = {
                     val defaultName = if (projectType == ProjectType.STATIC_GRAPHIC) "Untitled Graphic" else "Untitled Studio"
@@ -494,7 +554,8 @@ fun NewProjectSheet(
                         selectedFps,
                         startTutorial,
                         creativeBrief,
-                        pickedImageUri
+                        pickedImageUri,
+                        pickedVideoUri
                     )
                 },
                 modifier = Modifier

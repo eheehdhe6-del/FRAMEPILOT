@@ -1867,6 +1867,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     background = scene.background.copy(
                         type = BackgroundType.IMAGE,
                         imageUri = savedPath,
+                        videoUri = null,
+                        videoDurationMs = 0L,
                         environmentDescription = scene.background.environmentDescription.ifBlank {
                             "Imported base image / photo for layout and markup"
                         }
@@ -1877,16 +1879,47 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun importBackgroundVideoFromUri(uri: Uri) {
+        val st = _uiState.value
+        val proj = st.project ?: return
+        viewModelScope.launch {
+            val asset = store.importBackgroundVideo(proj.id, uri)
+            val savedVideoPath = asset?.videoUri ?: uri.toString()
+            val posterUri = asset?.posterImageUri
+            val durationMs = asset?.durationMs ?: 0L
+            mutateActiveScene { scene ->
+                val nextDuration = if (!st.isStaticProject && durationMs > 0L) {
+                    maxOf(scene.durationMs, durationMs.coerceIn(1000L, 60000L))
+                } else scene.durationMs
+                scene.copy(
+                    durationMs = nextDuration,
+                    background = scene.background.copy(
+                        type = BackgroundType.VIDEO,
+                        videoUri = savedVideoPath,
+                        imageUri = posterUri,
+                        videoDurationMs = durationMs,
+                        environmentDescription = scene.background.environmentDescription.ifBlank {
+                            "Imported reference video backdrop for tracing, timing, and layout markup"
+                        }
+                    )
+                )
+            }
+            showToast("Video imported onto canvas — scrub or sketch on top")
+        }
+    }
+
     fun removeBackgroundImage() {
         mutateActiveScene { scene ->
             scene.copy(
                 background = scene.background.copy(
                     imageUri = null,
+                    videoUri = null,
+                    videoDurationMs = 0L,
                     type = BackgroundType.SOLID
                 )
             )
         }
-        showToast("Background image removed")
+        showToast("Backdrop media removed")
     }
 
     fun updateLayerSemantic(layerId: String, semantic: SemanticInfo) {

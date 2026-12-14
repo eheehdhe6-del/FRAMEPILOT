@@ -312,8 +312,13 @@ object PackageExporter {
                 appendLine("## Scene ${idx + 1}: ${scene.name} (${scene.effectiveDurationMs(project.fps)} ms)")
             }
             appendLine("- **Background**: ${scene.background.type.label} (`${scene.background.primaryColorHex}` -> `${scene.background.secondaryColorHex}`, angle=${SpatialMapGenerator.fmt(scene.background.gradientAngleDeg)}°) — ${scene.background.environmentDescription.ifBlank { "unlabelled background" }}")
+            if (!scene.background.videoUri.isNullOrBlank()) {
+                val durInfo = if (scene.background.videoDurationMs > 0L) " (${scene.background.videoDurationMs}ms)" else ""
+                appendLine("- **Imported Reference Video**: `${scene.background.videoUri}`$durInfo (creator sketched/aligned elements over this video backdrop)")
+            }
             if (!scene.background.imageUri.isNullOrBlank()) {
-                appendLine("- **Imported Base Image**: `${scene.background.imageUri}` (creator placed layout/markup sketches directly over this image)")
+                val imgLabel = if (!scene.background.videoUri.isNullOrBlank()) "Extracted Video Poster Frame" else "Imported Base Image"
+                appendLine("- **$imgLabel**: `${scene.background.imageUri}` (creator placed layout/markup sketches directly over this visual)")
             }
             if (scene.background.elementsDescription.isNotEmpty()) {
                 appendLine("- **Background Elements**: ${scene.background.elementsDescription.joinToString("; ")}")
@@ -504,8 +509,13 @@ object PackageExporter {
             appendLine("## Slide ${idx + 1}: ${scene.name} (`${scene.id}`)")
             appendLine("- **Backdrop**: ${scene.background.type.label} (`${scene.background.primaryColorHex}`" +
                 if (scene.background.type == BackgroundType.GRADIENT) " -> `${scene.background.secondaryColorHex}`)" else ")")
+            if (!scene.background.videoUri.isNullOrBlank()) {
+                val durInfo = if (scene.background.videoDurationMs > 0L) " (${scene.background.videoDurationMs}ms)" else ""
+                appendLine("- **Imported Reference Video**: `${scene.background.videoUri}`$durInfo")
+            }
             if (!scene.background.imageUri.isNullOrBlank()) {
-                appendLine("- **Imported Base Image / Photo**: `${scene.background.imageUri}`")
+                val imgLabel = if (!scene.background.videoUri.isNullOrBlank()) "Video Poster / Keyframe Image" else "Imported Base Image / Photo"
+                appendLine("- **$imgLabel**: `${scene.background.imageUri}`")
             }
             if (scene.background.environmentDescription.isNotBlank()) {
                 appendLine("- **Backdrop Context**: ${scene.background.environmentDescription}")
@@ -1028,6 +1038,8 @@ object PackageExporter {
                     "secondaryColorHex" to scene.background.secondaryColorHex,
                     "gradientAngleDeg" to scene.background.gradientAngleDeg,
                     "imageUri" to scene.background.imageUri,
+                    "videoUri" to scene.background.videoUri,
+                    "videoDurationMs" to scene.background.videoDurationMs,
                     "textureNote" to scene.background.textureNote,
                     "environmentDescription" to scene.background.environmentDescription,
                     "elementsDescription" to scene.background.elementsDescription

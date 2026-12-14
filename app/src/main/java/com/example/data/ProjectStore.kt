@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
@@ -42,6 +44,12 @@ data class ProjectSummary(
     val totalDurationMs: Long,
     val updatedAtIso: String,
     val previewProject: FramePilotProject
+)
+
+data class ImportedVideoAsset(
+    val videoUri: String,
+    val posterImageUri: String?,
+    val durationMs: Long
 )
 
 class ProjectStore(private val context: Context) {
@@ -253,6 +261,103 @@ class ProjectStore(private val context: Context) {
         }.getOrNull()
     }
 
+    /**
+     * Copies a user-picked video into the project's local assets directory and extracts its
+     * duration + a poster frame JPEG so thumbnails, static slides, and scrub fallbacks work offline.
+     */
+    suspend fun importBackgroundVideo(projectId: String, sourceUri: Uri): ImportedVideoAsset? = runIoLocked {
+        runCatching {
+            val assetsDir = File(File(projectsDir, projectId), "assets").apply { mkdirs() }
+            val mimeType = runCatching { context.contentResolver.getType(sourceUri) }.getOrNull()
+            val ext = MimeTypeMap.getSingleton()
+                .getExtensionFromMimeType(mimeType)
+                ?.lowercase()
+                ?.takeIf { it.matches(Regex("[a-z0-9]{2,5}")) }
+                ?: "mp4"
+
+            val destVideoFile = File(assetsDir, "backdrop_vid_${UUID.randomUUID().toString().take(8)}.$ext")
+            val copiedBytes = runCatching {
+                context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    FileOutputStream(destVideoFile).use { output ->
+                        input.copyTo(output)
+                    }
+                    true
+                } ?: false
+            }.getOrDefault(false)
+
+            val savedVideoUri = if (copiedBytes && destVideoFile.exists() && destVideoFile.length() > 0L) {
+                destVideoFile.toURI().toString()
+            } else {
+                runCatching { destVideoFile.delete() }
+                sourceUri.toString()
+            }
+
+            var durationMs = 0L
+            var posterImageUri: String? = null
+            val retriever = MediaMetadataRetriever()
+            try {
+                val dataSourceReady = if (copiedBytes && destVideoFile.exists() && destVideoFile.length() > 0L) {
+                    runCatching {
+                        retriever.setDataSource(destVideoFile.absolutePath)
+                        true
+                    }.getOrDefault(false)
+                } else {
+                    runCatching {
+                        retriever.setDataSource(context, sourceUri)
+                        true
+                    }.getOrDefault(false)
+                }
+
+                if (dataSourceReady) {
+                    durationMs = runCatching {
+                        retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull()
+                            ?.coerceAtLeast(0L)
+                            ?: 0L
+                    }.getOrDefault(0L)
+
+                    val rawPoster = runCatching {
+                        retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            ?: retriever.getFrameAtTime(-1L)
+                    }.getOrNull()
+
+                    if (rawPoster != null) {
+                        val longest = max(rawPoster.width, rawPoster.height)
+                        val maxDim = 1920
+                        val scaledPoster = if (longest > maxDim) {
+                            val scale = maxDim.toFloat() / longest.toFloat()
+                            Bitmap.createScaledBitmap(
+                                rawPoster,
+                                (rawPoster.width * scale).roundToInt().coerceAtLeast(1),
+                                (rawPoster.height * scale).roundToInt().coerceAtLeast(1),
+                                true
+                            ).also {
+                                if (it !== rawPoster) rawPoster.recycle()
+                            }
+                        } else {
+                            rawPoster
+                        }
+
+                        val posterFile = File(assetsDir, "backdrop_poster_${UUID.randomUUID().toString().take(8)}.jpg")
+                        FileOutputStream(posterFile).use { fos ->
+                            scaledPoster.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                        }
+                        scaledPoster.recycle()
+                        posterImageUri = posterFile.toURI().toString()
+                    }
+                }
+            } finally {
+                runCatching { retriever.release() }
+            }
+
+            ImportedVideoAsset(
+                videoUri = savedVideoUri,
+                posterImageUri = posterImageUri,
+                durationMs = durationMs
+            )
+        }.getOrNull()
+    }
+
     suspend fun duplicateProject(projectId: String): FramePilotProject? = runIoLocked {
         val origDir = File(projectsDir, projectId)
         val file = File(origDir, "project.json")
@@ -266,9 +371,16 @@ class ProjectStore(private val context: Context) {
             origAssets.copyRecursively(newAssets, overwrite = true)
         }
         val remappedScenes = original.scenes.map { sc ->
-            val uri = sc.background.imageUri
-            if (!uri.isNullOrBlank() && uri.contains(projectId)) {
-                sc.copy(background = sc.background.copy(imageUri = uri.replace(projectId, newId)))
+            val imgUri = sc.background.imageUri
+            val vidUri = sc.background.videoUri
+            val newImg = if (!imgUri.isNullOrBlank() && imgUri.contains(projectId)) {
+                imgUri.replace(projectId, newId)
+            } else imgUri
+            val newVid = if (!vidUri.isNullOrBlank() && vidUri.contains(projectId)) {
+                vidUri.replace(projectId, newId)
+            } else vidUri
+            if (newImg != imgUri || newVid != vidUri) {
+                sc.copy(background = sc.background.copy(imageUri = newImg, videoUri = newVid))
             } else sc
         }
         val copy = original.copy(

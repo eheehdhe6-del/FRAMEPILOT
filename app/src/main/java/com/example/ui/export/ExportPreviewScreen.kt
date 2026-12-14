@@ -13,10 +13,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -193,287 +196,331 @@ fun ExportPreviewScreen(
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
-
-            // Readiness Banner
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (warningCount == 0) colors.mintSoft else colors.butterSoft,
-                border = BorderStroke(
-                    1.dp,
-                    if (warningCount == 0) colors.mint.copy(alpha = 0.4f) else colors.butter.copy(alpha = 0.4f)
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        if (warningCount == 0) Icons.Rounded.CheckCircleOutline else Icons.Rounded.WarningAmber,
-                        contentDescription = null,
-                        tint = if (warningCount == 0) colors.mint else colors.butter,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        if (warningCount == 0)
-                            "All layers and backgrounds have clear descriptions for OpenCode."
-                        else
-                            "$warningCount unlabelled notice(s) documented honestly in missing-info-warnings.md.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.ink
-                    )
-                }
-            }
-
-            // Sketch = Direction Only Option (Pre-Export Control)
             val options = uiState.exportOptions
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = if (options.sketchAsDirectionOnly) colors.lavenderSoft else colors.surfaceElevated,
-                border = BorderStroke(
-                    1.dp,
-                    if (options.sketchAsDirectionOnly) colors.lavender.copy(alpha = 0.45f) else colors.border
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                    .testTag("export_direction_only_card")
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = if (options.sketchAsDirectionOnly) colors.lavender else colors.inkSlate,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Sketch = Direction Only",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.ink
-                            )
-                            Text(
-                                if (options.sketchAsDirectionOnly) {
-                                    if (proj.isStaticGraphic) {
-                                        "Tells OpenCode to render a polished static graphic from your layout sketch & skill.md (not a video)."
-                                    } else {
-                                        "Tells OpenCode not to copy rough/stickman art — follow your skill.md or target style instead."
-                                    }
-                                } else {
-                                    "Literal mode: OpenCode reproduces your drawn sketch style closely."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.inkSlate
-                            )
-                            if (options.sketchAsDirectionOnly) {
-                                Text(
-                                    text = when {
-                                        showStyleNoteField -> "Hide skill.md / target style note"
-                                        options.externalStyleGuideNote.isNotBlank() ->
-                                            "Style: ${options.externalStyleGuideNote} (tap to edit)"
-                                        else -> "+ Specify skill.md / target style (optional)"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.lavender,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .padding(top = 3.dp)
-                                        .clickable { showStyleNoteField = !showStyleNoteField }
-                                        .testTag("export_style_note_toggle")
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Switch(
-                            checked = options.sketchAsDirectionOnly,
-                            onCheckedChange = { exportViewModel.setSketchAsDirectionOnly(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = colors.lavender
-                            ),
-                            modifier = Modifier.testTag("export_direction_only_switch")
-                        )
-                    }
 
-                    AnimatedVisibility(visible = options.sketchAsDirectionOnly && showStyleNoteField) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                val presets = if (proj.isStaticGraphic) {
-                                    listOf(
-                                        "Follow my skill.md",
-                                        "Modern Editorial Poster",
-                                        "Responsive Email Layout"
-                                    )
-                                } else {
-                                    listOf(
-                                        "Follow my skill.md",
-                                        "Polished 2D Vector",
-                                        "Clean Anime / Cel"
-                                    )
-                                }
-                                presets.forEach { preset ->
-                                    SuggestionChip(
-                                        onClick = { exportViewModel.setExternalStyleGuideNote(preset) },
-                                        label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
-                                    )
-                                }
-                            }
-                            OutlinedTextField(
-                                value = options.externalStyleGuideNote,
-                                onValueChange = { exportViewModel.setExternalStyleGuideNote(it) },
-                                label = { Text("Target style or skill.md instruction") },
-                                placeholder = { Text("e.g. Follow skill.md (no stickman style)") },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("export_style_note_input")
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            // Action Buttons
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = {
-                        val content = pkg.files[selectedFile] ?: pkg.files["OPENCODE-PROMPT.md"].orEmpty()
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText(selectedFile, content))
-                        scope.launch { snackbarHostState.showSnackbar("Copied $selectedFile") }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("copy_export_file_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.lavender,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("Copy File", fontWeight = FontWeight.SemiBold)
-                }
-
-                OutlinedButton(
-                    onClick = { saveZipLauncher.launch("${pkg.rootFolderName}.zip") },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("save_zip_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, colors.border)
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.coral)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Save ZIP", color = colors.ink)
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            val bytes = withContext(Dispatchers.Default) {
-                                PackageExporter.exportToZipBytes(proj, uiState.exportOptions)
-                            }
-                            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
-                            val zipFile = File(exportsDir, "${pkg.rootFolderName}.zip")
-                            withContext(Dispatchers.IO) { zipFile.writeBytes(bytes) }
-                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zipFile)
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "application/zip"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(shareIntent, "Share FramePilot Package"))
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, colors.border),
-                    modifier = Modifier.testTag("share_zip_button")
-                ) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Share ZIP", tint = colors.ink, modifier = Modifier.size(16.dp))
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // File Selector Tabs
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                pkg.files.keys.forEach { path ->
-                    FilterChip(
-                        selected = selectedFile == path,
-                        onClick = { selectedFile = path },
-                        label = { Text(path.substringAfterLast('/')) },
-                        modifier = Modifier.testTag("export_tab_${path.replace('/', '_')}")
-                    )
-                }
-            }
-
-            // Monospace Document Preview
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = colors.surfaceElevated,
-                border = BorderStroke(1.dp, colors.border),
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(14.dp)
-                ) {
-                    Text(
-                        selectedFile,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.coral
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        pkg.files[selectedFile].orEmpty(),
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.ink,
-                        modifier = Modifier.testTag("export_file_content_text")
-                    )
+                val isLandscapeSplit = maxWidth >= 640.dp && maxWidth > maxHeight
+
+                @Composable
+                fun ReadinessAndOptionsBlock(horizontalPad: androidx.compose.ui.unit.Dp) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (warningCount == 0) colors.mintSoft else colors.butterSoft,
+                        border = BorderStroke(
+                            1.dp,
+                            if (warningCount == 0) colors.mint.copy(alpha = 0.4f) else colors.butter.copy(alpha = 0.4f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPad, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                if (warningCount == 0) Icons.Rounded.CheckCircleOutline else Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = if (warningCount == 0) colors.mint else colors.butter,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                if (warningCount == 0)
+                                    "All layers and backgrounds have clear descriptions for OpenCode."
+                                else
+                                    "$warningCount unlabelled notice(s) documented honestly in missing-info-warnings.md.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.ink
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (options.sketchAsDirectionOnly) colors.lavenderSoft else colors.surfaceElevated,
+                        border = BorderStroke(
+                            1.dp,
+                            if (options.sketchAsDirectionOnly) colors.lavender.copy(alpha = 0.45f) else colors.border
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPad, vertical = 4.dp)
+                            .testTag("export_direction_only_card")
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (options.sketchAsDirectionOnly) colors.lavender else colors.inkSlate,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "Sketch = Direction Only",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.ink
+                                    )
+                                    Text(
+                                        if (options.sketchAsDirectionOnly) {
+                                            if (proj.isStaticGraphic) {
+                                                "Tells OpenCode to render a polished static graphic from your layout sketch & skill.md (not a video)."
+                                            } else {
+                                                "Tells OpenCode not to copy rough/stickman art — follow your skill.md or target style instead."
+                                            }
+                                        } else {
+                                            "Literal mode: OpenCode reproduces your drawn sketch style closely."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.inkSlate
+                                    )
+                                    if (options.sketchAsDirectionOnly) {
+                                        Text(
+                                            text = when {
+                                                showStyleNoteField -> "Hide skill.md / target style note"
+                                                options.externalStyleGuideNote.isNotBlank() ->
+                                                    "Style: ${options.externalStyleGuideNote} (tap to edit)"
+                                                else -> "+ Specify skill.md / target style (optional)"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.lavender,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .padding(top = 3.dp)
+                                                .clickable { showStyleNoteField = !showStyleNoteField }
+                                                .testTag("export_style_note_toggle")
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Switch(
+                                    checked = options.sketchAsDirectionOnly,
+                                    onCheckedChange = { exportViewModel.setSketchAsDirectionOnly(it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = colors.lavender
+                                    ),
+                                    modifier = Modifier.testTag("export_direction_only_switch")
+                                )
+                            }
+
+                            AnimatedVisibility(visible = options.sketchAsDirectionOnly && showStyleNoteField) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        val presets = if (proj.isStaticGraphic) {
+                                            listOf(
+                                                "Follow my skill.md",
+                                                "Modern Editorial Poster",
+                                                "Responsive Email Layout"
+                                            )
+                                        } else {
+                                            listOf(
+                                                "Follow my skill.md",
+                                                "Polished 2D Vector",
+                                                "Clean Anime / Cel"
+                                            )
+                                        }
+                                        presets.forEach { preset ->
+                                            SuggestionChip(
+                                                onClick = { exportViewModel.setExternalStyleGuideNote(preset) },
+                                                label = { Text(preset, style = MaterialTheme.typography.labelSmall) }
+                                            )
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = options.externalStyleGuideNote,
+                                        onValueChange = { exportViewModel.setExternalStyleGuideNote(it) },
+                                        label = { Text("Target style or skill.md instruction") },
+                                        placeholder = { Text("e.g. Follow skill.md (no stickman style)") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("export_style_note_input")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = horizontalPad),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val content = pkg.files[selectedFile] ?: pkg.files["OPENCODE-PROMPT.md"].orEmpty()
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText(selectedFile, content))
+                                scope.launch { snackbarHostState.showSnackbar("Copied $selectedFile") }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("copy_export_file_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.lavender,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Copy File", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+
+                        OutlinedButton(
+                            onClick = { saveZipLauncher.launch("${pkg.rootFolderName}.zip") },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("save_zip_button"),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.coral)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Save ZIP", color = colors.ink, maxLines = 1)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    val bytes = withContext(Dispatchers.Default) {
+                                        PackageExporter.exportToZipBytes(proj, uiState.exportOptions)
+                                    }
+                                    val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                    val zipFile = File(exportsDir, "${pkg.rootFolderName}.zip")
+                                    withContext(Dispatchers.IO) { zipFile.writeBytes(bytes) }
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", zipFile)
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "application/zip"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share FramePilot Package"))
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, colors.border),
+                            modifier = Modifier.testTag("share_zip_button")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Share ZIP", tint = colors.ink, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+
+                @Composable
+                fun DocumentPreviewPane(modifier: Modifier = Modifier) {
+                    Column(modifier = modifier) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            pkg.files.keys.forEach { path ->
+                                FilterChip(
+                                    selected = selectedFile == path,
+                                    onClick = { selectedFile = path },
+                                    label = { Text(path.substringAfterLast('/')) },
+                                    modifier = Modifier.testTag("export_tab_${path.replace('/', '_')}")
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surfaceElevated,
+                            border = BorderStroke(1.dp, colors.border),
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(14.dp)
+                            ) {
+                                Text(
+                                    selectedFile,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.coral
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    pkg.files[selectedFile].orEmpty(),
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.ink,
+                                    modifier = Modifier.testTag("export_file_content_text")
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isLandscapeSplit) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(0.42f)
+                                .widthIn(min = 270.dp, max = 380.dp)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp)
+                        ) {
+                            ReadinessAndOptionsBlock(horizontalPad = 6.dp)
+                        }
+                        DocumentPreviewPane(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight()
+                        )
+                    }
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Spacer(Modifier.height(4.dp))
+                        ReadinessAndOptionsBlock(horizontalPad = 14.dp)
+                        Spacer(Modifier.height(6.dp))
+                        DocumentPreviewPane(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        )
+                    }
                 }
             }
         }

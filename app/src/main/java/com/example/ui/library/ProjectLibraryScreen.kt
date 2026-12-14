@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -80,7 +81,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ProjectSummary
 import com.example.data.ThemePreferenceStore
 import com.example.domain.model.ProjectType
-import com.example.ui.components.rememberSceneBackgroundBitmap
+import com.example.ui.components.rememberSceneBackdropBitmap
 import com.example.ui.components.renderProjectThumbnail
 import com.example.ui.theme.StudioTheme
 
@@ -135,45 +136,47 @@ fun ProjectLibraryScreen(
             )
         }
     ) { _ ->
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            // Edge-to-Edge Studio Hero Header with subtle atmospheric studio glow
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = if (colors.isDark) {
-                                listOf(
-                                    colors.lavender.copy(alpha = 0.16f),
-                                    colors.coral.copy(alpha = 0.08f),
-                                    colors.background
-                                )
-                            } else {
-                                listOf(colors.coralSoft.copy(alpha = 0.65f), colors.background)
-                            }
-                        )
-                    )
-                    .statusBarsPadding()
-                    .displayCutoutPadding()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isLandscapeCompact = maxWidth > maxHeight && maxHeight < 580.dp
+            val isWideLayout = maxWidth >= 680.dp
+
+            Column(
+                modifier = Modifier.fillMaxSize()
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
+                // Edge-to-Edge Studio Hero Header with subtle atmospheric studio glow
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = if (colors.isDark) {
+                                    listOf(
+                                        colors.lavender.copy(alpha = 0.16f),
+                                        colors.coral.copy(alpha = 0.08f),
+                                        colors.background
+                                    )
+                                } else {
+                                    listOf(colors.coralSoft.copy(alpha = 0.65f), colors.background)
+                                }
+                            )
+                        )
+                        .statusBarsPadding()
+                        .displayCutoutPadding()
+                        .padding(
+                            horizontal = if (isLandscapeCompact) 16.dp else 20.dp,
+                            vertical = if (isLandscapeCompact) 8.dp else 14.dp
+                        )
+                ) {
+                    if (isLandscapeCompact) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(15.dp))
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(
                                         Brush.linearGradient(
                                             colors = listOf(colors.coral, colors.lavender)
@@ -185,36 +188,66 @@ fun ProjectLibraryScreen(
                                     Icons.Rounded.MovieCreation,
                                     contentDescription = null,
                                     tint = colors.onAccent,
-                                    modifier = Modifier.size(25.dp)
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     "FramePilot",
-                                    style = MaterialTheme.typography.displaySmall,
-                                    color = colors.ink
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = colors.ink,
+                                    maxLines = 1
                                 )
                                 Text(
-                                    "Animations, static graphics & AI layout briefs",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    "Animations, static graphics & AI briefs",
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = colors.inkSlate,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                        }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            // Dark / Light Studio Mode Toggle
+                            Button(
+                                onClick = { showNewProjectSheet = true },
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .testTag("new_project_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.coral,
+                                    contentColor = colors.onAccent
+                                )
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("New Project", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    importLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
+                                },
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .testTag("import_package_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, colors.border),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = colors.surfaceElevated.copy(alpha = 0.72f),
+                                    contentColor = colors.ink
+                                )
+                            ) {
+                                Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = colors.lavender, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Import", color = colors.ink, fontWeight = FontWeight.Medium, maxLines = 1)
+                            }
+
                             Surface(
                                 shape = CircleShape,
                                 color = colors.surfaceElevated,
                                 border = BorderStroke(1.dp, colors.border),
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(38.dp)
                                     .clickable { ThemePreferenceStore.toggleDarkMode(context) }
                                     .testTag("theme_toggle_button")
                             ) {
@@ -223,7 +256,7 @@ fun ProjectLibraryScreen(
                                         imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                                         contentDescription = if (isDark) "Switch to light mode" else "Switch to dark mode",
                                         tint = if (isDark) colors.butter else colors.lavender,
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -233,7 +266,7 @@ fun ProjectLibraryScreen(
                                     shape = CircleShape,
                                     color = colors.surfaceElevated,
                                     border = BorderStroke(1.dp, colors.border),
-                                    modifier = Modifier.size(40.dp)
+                                    modifier = Modifier.size(38.dp)
                                 ) {
                                     IconButton(
                                         onClick = { showOverflowMenu = true },
@@ -243,7 +276,7 @@ fun ProjectLibraryScreen(
                                             Icons.Rounded.MoreVert,
                                             contentDescription = "More library actions",
                                             tint = colors.ink,
-                                            modifier = Modifier.size(19.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -275,126 +308,248 @@ fun ProjectLibraryScreen(
                                 }
                             }
                         }
-                    }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(15.dp))
+                                            .background(
+                                                Brush.linearGradient(
+                                                    colors = listOf(colors.coral, colors.lavender)
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.MovieCreation,
+                                            contentDescription = null,
+                                            tint = colors.onAccent,
+                                            modifier = Modifier.size(25.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            "FramePilot",
+                                            style = MaterialTheme.typography.displaySmall,
+                                            color = colors.ink
+                                        )
+                                        Text(
+                                            "Animations, static graphics & AI layout briefs",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.inkSlate,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = { showNewProjectSheet = true },
-                            modifier = Modifier
-                                .weight(1.35f)
-                                .height(48.dp)
-                                .testTag("new_project_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.coral,
-                                contentColor = colors.onAccent
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Add, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("New Project", fontWeight = FontWeight.SemiBold)
-                        }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    // Dark / Light Studio Mode Toggle
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.surfaceElevated,
+                                        border = BorderStroke(1.dp, colors.border),
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clickable { ThemePreferenceStore.toggleDarkMode(context) }
+                                            .testTag("theme_toggle_button")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                                contentDescription = if (isDark) "Switch to light mode" else "Switch to dark mode",
+                                                tint = if (isDark) colors.butter else colors.lavender,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
 
-                        OutlinedButton(
-                            onClick = {
-                                importLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("import_package_button"),
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, colors.border),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = colors.surfaceElevated.copy(alpha = 0.72f),
-                                contentColor = colors.ink
-                            )
-                        ) {
-                            Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = colors.lavender)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Import", color = colors.ink, fontWeight = FontWeight.Medium)
+                                    Box {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.surfaceElevated,
+                                            border = BorderStroke(1.dp, colors.border),
+                                            modifier = Modifier.size(40.dp)
+                                        ) {
+                                            IconButton(
+                                                onClick = { showOverflowMenu = true },
+                                                modifier = Modifier.testTag("library_more_button")
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.MoreVert,
+                                                    contentDescription = "More library actions",
+                                                    tint = colors.ink,
+                                                    modifier = Modifier.size(19.dp)
+                                                )
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = showOverflowMenu,
+                                            onDismissRequest = { showOverflowMenu = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Load Stickman & Butterfly Sample") },
+                                                leadingIcon = { Icon(Icons.Rounded.MovieCreation, contentDescription = null) },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    viewModel.loadSampleButterflyReel(onOpenProject)
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(if (isDark) "Switch to Light Mode" else "Switch to Dark Mode") },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        if (isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                                                        contentDescription = null
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    ThemePreferenceStore.toggleDarkMode(context)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = { showNewProjectSheet = true },
+                                    modifier = Modifier
+                                        .weight(1.35f)
+                                        .height(48.dp)
+                                        .testTag("new_project_button"),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.coral,
+                                        contentColor = colors.onAccent
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("New Project", fontWeight = FontWeight.SemiBold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        importLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("import_package_button"),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.dp, colors.border),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = colors.surfaceElevated.copy(alpha = 0.72f),
+                                        contentColor = colors.ink
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = colors.lavender)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Import", color = colors.ink, fontWeight = FontWeight.Medium)
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            // Recent Projects Section
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    "Your Studio Projects",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.ink
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = colors.surfaceElevated,
-                    border = BorderStroke(0.75.dp, colors.border)
+                // Recent Projects Section
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .displayCutoutPadding()
+                        .padding(horizontal = 20.dp, vertical = if (isLandscapeCompact) 2.dp else 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "${state.projects.size} project(s)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkSlate,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        "Your Studio Projects",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.ink
                     )
-                }
-            }
-
-            if (state.projects.isEmpty() && !state.isLoading) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.surfaceElevated,
+                        border = BorderStroke(0.75.dp, colors.border)
                     ) {
                         Text(
-                            "Your studio desk is clear",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = colors.ink
-                        )
-                        Text(
-                            "Tap New Project to start sketching, or reload the After College 30s Reel from the top menu.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.inkSlate
+                            "${state.projects.size} project(s)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkSlate,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
-            } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 272.dp),
-                    contentPadding = PaddingValues(
-                        start = 16.dp + navInsets.calculateStartPadding(layoutDirection),
-                        end = 16.dp + navInsets.calculateEndPadding(layoutDirection),
-                        top = 6.dp,
-                        bottom = 24.dp + navInsets.calculateBottomPadding()
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("library_projects_grid")
-                ) {
-                    items(state.projects, key = { it.id }) { summary ->
-                        ProjectCard(
-                            summary = summary,
-                            onOpen = { onOpenProject(summary.id) },
-                            onDuplicate = { viewModel.duplicateProject(summary.id) },
-                            onRename = { renameTarget = summary },
-                            onExport = { onOpenExport(summary.id) },
-                            onDelete = { deleteTarget = summary }
-                        )
+
+                if (state.projects.isEmpty() && !state.isLoading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                "Your studio desk is clear",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = colors.ink
+                            )
+                            Text(
+                                "Tap New Project to start sketching, or reload the sample reel from the top menu.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.inkSlate
+                            )
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = if (isWideLayout) 240.dp else 272.dp),
+                        contentPadding = PaddingValues(
+                            start = 16.dp + navInsets.calculateStartPadding(layoutDirection),
+                            end = 16.dp + navInsets.calculateEndPadding(layoutDirection),
+                            top = 6.dp,
+                            bottom = 24.dp + navInsets.calculateBottomPadding()
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .displayCutoutPadding()
+                            .testTag("library_projects_grid")
+                    ) {
+                        items(state.projects, key = { it.id }) { summary ->
+                            ProjectCard(
+                                summary = summary,
+                                thumbHeightDp = if (isLandscapeCompact) 138 else 178,
+                                onOpen = { onOpenProject(summary.id) },
+                                onDuplicate = { viewModel.duplicateProject(summary.id) },
+                                onRename = { renameTarget = summary },
+                                onExport = { onOpenExport(summary.id) },
+                                onDelete = { deleteTarget = summary }
+                            )
+                        }
                     }
                 }
             }
@@ -404,9 +559,9 @@ fun ProjectLibraryScreen(
     if (showNewProjectSheet) {
         NewProjectSheet(
             onDismiss = { showNewProjectSheet = false },
-            onCreate = { name, type, preset, w, h, fps, tutorial, brief, imgUri ->
+            onCreate = { name, type, preset, w, h, fps, tutorial, brief, imgUri, vidUri ->
                 showNewProjectSheet = false
-                viewModel.createProject(name, type, preset, w, h, fps, tutorial, brief, imgUri, onOpenProject)
+                viewModel.createProject(name, type, preset, w, h, fps, tutorial, brief, imgUri, vidUri, onOpenProject)
             }
         )
     }
@@ -457,6 +612,7 @@ fun ProjectLibraryScreen(
 @Composable
 private fun ProjectCard(
     summary: ProjectSummary,
+    thumbHeightDp: Int = 178,
     onOpen: () -> Unit,
     onDuplicate: () -> Unit,
     onRename: () -> Unit,
@@ -467,8 +623,8 @@ private fun ProjectCard(
     val textMeasurer = rememberTextMeasurer()
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val firstSceneBgUri = summary.previewProject.scenes.sortedBy { it.orderIndex }.firstOrNull()?.background?.imageUri
-    val bgBitmap = rememberSceneBackgroundBitmap(firstSceneBgUri, maxDim = 768)
+    val firstScene = summary.previewProject.scenes.sortedBy { it.orderIndex }.firstOrNull()
+    val bgBitmap = firstScene?.background?.let { rememberSceneBackdropBitmap(it, playheadTimeMs = 0L, maxDim = 768) }
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -485,7 +641,7 @@ private fun ProjectCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(178.dp)
+                    .height(thumbHeightDp.dp)
                     .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                     .background(colors.well)
             ) {

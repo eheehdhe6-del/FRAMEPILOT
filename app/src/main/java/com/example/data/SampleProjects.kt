@@ -48,10 +48,14 @@ object SampleProjects {
         fps: Int,
         projectType: ProjectType = ProjectType.ANIMATION,
         creativeBrief: String = "",
-        initialImageUri: String? = null
+        initialImageUri: String? = null,
+        initialVideoUri: String? = null,
+        initialVideoDurationMs: Long = 0L
     ): FramePilotProject {
         val now = java.time.Instant.now().toString()
         val isStatic = projectType == ProjectType.STATIC_GRAPHIC
+        val hasVideo = !initialVideoUri.isNullOrBlank()
+        val hasImage = !initialImageUri.isNullOrBlank()
         val bgLayer = Layer(
             id = UUID.randomUUID().toString(),
             name = "Background",
@@ -59,7 +63,11 @@ object SampleProjects {
             isStatic = true,
             orderIndex = 0,
             semantic = SemanticInfo(
-                whatIsIt = if (initialImageUri != null) "Imported base image / backdrop" else "",
+                whatIsIt = when {
+                    hasVideo -> "Imported reference video backdrop"
+                    hasImage -> "Imported base image / backdrop"
+                    else -> ""
+                },
                 whereLocated = "Full canvas backdrop"
             )
         )
@@ -76,15 +84,26 @@ object SampleProjects {
             exposureFrames = 1,
             note = if (isStatic) "Static layout slide" else "Opening frame"
         )
+        val defaultDurationMs = when {
+            isStatic -> 1000L
+            hasVideo && initialVideoDurationMs > 0L -> initialVideoDurationMs.coerceIn(1000L, 60000L)
+            else -> 4000L
+        }
         val scene1 = Scene(
             id = UUID.randomUUID().toString(),
             orderIndex = 0,
             name = if (isStatic) "Slide 1" else "Scene 1",
-            durationMs = if (isStatic) 1000L else 4000L,
+            durationMs = defaultDurationMs,
             background = BackgroundSpec(
-                type = if (!initialImageUri.isNullOrBlank()) BackgroundType.IMAGE else BackgroundType.SOLID,
+                type = when {
+                    hasVideo -> BackgroundType.VIDEO
+                    hasImage -> BackgroundType.IMAGE
+                    else -> BackgroundType.SOLID
+                },
                 primaryColorHex = "#FFFDF9",
-                imageUri = initialImageUri
+                imageUri = initialImageUri,
+                videoUri = initialVideoUri,
+                videoDurationMs = initialVideoDurationMs
             ),
             layers = listOf(bgLayer, drawLayer),
             frames = listOf(frame1)

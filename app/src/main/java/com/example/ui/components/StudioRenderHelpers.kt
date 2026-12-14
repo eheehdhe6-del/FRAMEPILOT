@@ -1,10 +1,13 @@
 package com.example.ui.components
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -36,6 +39,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
 import com.example.domain.model.AnimationFrame
+import com.example.domain.model.BackgroundSpec
 import com.example.domain.model.BackgroundType
 import com.example.domain.model.DrawingStroke
 import com.example.domain.model.DrawingTool
@@ -145,6 +149,149 @@ fun rememberSceneBackgroundBitmap(
     return bitmap
 }
 
+private val videoFrameCache = LruCache<String, ImageBitmap>(24)
+
+@Composable
+fun rememberSceneBackdropBitmap(
+    background: BackgroundSpec,
+    playheadTimeMs: Long = 0L,
+    maxDim: Int = 2048
+): ImageBitmap? {
+    if (background.type != BackgroundType.VIDEO || background.videoUri.isNullOrBlank()) {
+        return rememberSceneBackgroundBitmap(background.imageUri, maxDim = maxDim)
+    }
+
+    val context = LocalContext.current
+    val dur = background.videoDurationMs
+    val effectiveMs = if (dur > 0L) (playheadTimeMs.coerceAtLeast(0L) % dur) else playheadTimeMs.coerceAtLeast(0L)
+    val bucketMs = (effectiveMs / 100L) * 100L
+    val videoUri = background.videoUri
+    val posterUri = background.imageUri
+
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = videoFrameCache.get("$videoUri|$bucketMs|$maxDim"),
+        key1 = videoUri,
+        key2 = posterUri,
+        key3 = bucketMs
+    ) {
+        val cacheKey = "$videoUri|$bucketMs|$maxDim"
+        videoFrameCache.get(cacheKey)?.let { cached ->
+            value = cached
+            return@produceState
+        }
+
+        val decoded = withContext(Dispatchers.IO) {
+            if (bucketMs == 0L && !posterUri.isNullOrBlank()) {
+                decodeBitmapFromUri(context, posterUri, maxDim)?.let { return@withContext it }
+            }
+            extractVideoFrameFromUri(context, videoUri, bucketMs, maxDim)
+                ?: posterUri?.let { decodeBitmapFromUri(context, it, maxDim) }
+        }
+        if (decoded != null) {
+            videoFrameCache.put(cacheKey, decoded)
+            value = decoded
+        }
+    }
+    return bitmap
+}
+
+private fun decodeBitmapFromUri(context: Context, imageUri: String, maxDim: Int): ImageBitmap? {
+    return runCatching {
+        val parsedUri = Uri.parse(imageUri)
+        fun openStream(): InputStream? {
+            return if (parsedUri.scheme == "file" || parsedUri.scheme.isNullOrBlank()) {
+                val path = parsedUri.path ?: imageUri
+                val f = File(path)
+                if (f.exists()) f.inputStream() else null
+            } else {
+                context.contentResolver.openInputStream(parsedUri)
+            }
+        }
+
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        openStream()?.use { BitmapFactory.decodeStream(it, null, boundsOpts) }
+        val srcW = boundsOpts.outWidth
+        val srcH = boundsOpts.outHeight
+        if (srcW <= 0 || srcH <= 0) return null
+
+        var sampleSize = 1
+        while (kotlin.math.max(srcW / sampleSize, srcH / sampleSize) > maxDim) {
+            sampleSize *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = openStream()?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
+            ?: return null
+
+        val rotationDeg = openStream()?.use { input ->
+            runCatching {
+                val exif = ExifInterface(input)
+                when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                    ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                    ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                    ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                    else -> 0f
+                }
+            }.getOrDefault(0f)
+        } ?: 0f
+
+        val finalBitmap = if (rotationDeg != 0f) {
+            val matrix = Matrix().apply { postRotate(rotationDeg) }
+            Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
+                if (it !== decoded) decoded.recycle()
+            }
+        } else {
+            decoded
+        }
+        finalBitmap.asImageBitmap()
+    }.getOrNull()
+}
+
+private fun extractVideoFrameFromUri(
+    context: Context,
+    videoUri: String,
+    timeMs: Long,
+    maxDim: Int
+): ImageBitmap? {
+    val retriever = MediaMetadataRetriever()
+    return try {
+        val parsed = Uri.parse(videoUri)
+        val ready = if (parsed.scheme == "file" || parsed.scheme.isNullOrBlank()) {
+            val f = File(parsed.path ?: videoUri)
+            if (f.exists()) {
+                runCatching { retriever.setDataSource(f.absolutePath); true }.getOrDefault(false)
+            } else false
+        } else {
+            runCatching { retriever.setDataSource(context, parsed); true }.getOrDefault(false)
+        }
+        if (!ready) return null
+        val timeUs = (timeMs.coerceAtLeast(0L)) * 1000L
+        val raw = runCatching {
+            retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(timeUs)
+        }.getOrNull() ?: return null
+
+        val longest = kotlin.math.max(raw.width, raw.height)
+        val scaled = if (longest > maxDim) {
+            val scale = maxDim.toFloat() / longest.toFloat()
+            Bitmap.createScaledBitmap(
+                raw,
+                (raw.width * scale).toInt().coerceAtLeast(1),
+                (raw.height * scale).toInt().coerceAtLeast(1),
+                true
+            ).also {
+                if (it !== raw) raw.recycle()
+            }
+        } else {
+            raw
+        }
+        scaled.asImageBitmap()
+    } catch (_: Throwable) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
+
 /**
  * Shared document-space renderer used across StudioCanvas, Project thumbnails, and Frame thumbnails.
  */
@@ -198,7 +345,9 @@ fun DrawScope.renderSceneDocument(
         }
     }
 
-    if (scene.background.type == BackgroundType.IMAGE && backgroundImage != null) {
+    if ((scene.background.type == BackgroundType.IMAGE || scene.background.type == BackgroundType.VIDEO) &&
+        backgroundImage != null
+    ) {
         val imgW = backgroundImage.width.toFloat().coerceAtLeast(1f)
         val imgH = backgroundImage.height.toFloat().coerceAtLeast(1f)
         val fitScale = min(w / imgW, h / imgH)

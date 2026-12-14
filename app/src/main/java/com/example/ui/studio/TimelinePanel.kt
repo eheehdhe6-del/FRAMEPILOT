@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,10 +21,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -83,7 +89,8 @@ import kotlin.math.min
 fun TimelinePanel(
     state: StudioUiState,
     viewModel: StudioViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSidePanel: Boolean = false
 ) {
     val project = state.project ?: return
     val scene = state.activeScene ?: return
@@ -99,10 +106,405 @@ fun TimelinePanel(
     Surface(
         color = colors.surface,
         border = BorderStroke(0.75.dp, colors.border),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = if (isSidePanel) {
+            RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+        } else {
+            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        },
         shadowElevation = 10.dp,
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.then(if (isSidePanel) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
     ) {
+        if (isSidePanel) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .navigationBarsPadding()
+            ) {
+                // Row 1: Transport & Collapse
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    IconButton(
+                        onClick = { viewModel.stepFrame(-1) },
+                        modifier = Modifier
+                            .size(30.dp)
+                            .testTag("timeline_prev_frame")
+                    ) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous frame", tint = colors.ink, modifier = Modifier.size(18.dp))
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = if (state.isPlaying) colors.lavender else colors.coral,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clickable { viewModel.togglePlayPause() }
+                            .testTag("timeline_play_pause")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (state.isPlaying) "Pause" else "Play",
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { viewModel.stopPlayback() },
+                        modifier = Modifier
+                            .size(30.dp)
+                            .testTag("timeline_stop")
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = "Stop playback", tint = colors.ink, modifier = Modifier.size(17.dp))
+                    }
+                    IconButton(
+                        onClick = { viewModel.stepFrame(1) },
+                        modifier = Modifier
+                            .size(30.dp)
+                            .testTag("timeline_next_frame")
+                    ) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next frame", tint = colors.ink, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(
+                        onClick = { viewModel.toggleReversePlayback() },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("timeline_reverse_toggle")
+                    ) {
+                        Icon(
+                            Icons.Rounded.FastRewind,
+                            contentDescription = "Reverse playback",
+                            tint = if (state.reversePlayback) colors.coral else colors.inkSlate,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.toggleLoop() },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("timeline_loop_toggle")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Loop,
+                            contentDescription = "Loop playback",
+                            tint = if (state.loopPlayback) colors.mint else colors.inkSlate,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                // Row 2: Status + Reel/Scene + Layers + Expand/Collapse
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val displayText = if (state.connectedScenesMode) {
+                        val curGlobal = state.globalPlayheadTimeMs() / 1000f
+                        val totGlobal = state.totalReelDurationMs() / 1000f
+                        String.format("%.1fs/%.1fs", curGlobal, totGlobal)
+                    } else if (state.isPlaying || showTracksTab) {
+                        val totalSec = scene.effectiveDurationMs(project.fps) / 1000f
+                        val curSec = state.playheadTimeMs / 1000f
+                        String.format("%.1fs/%.1fs", curSec, totalSec)
+                    } else {
+                        "F${selectedIdx + 1}/${orderedFrames.size}"
+                    }
+                    Text(
+                        displayText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.ink,
+                        maxLines = 1,
+                        modifier = Modifier.testTag("timeline_status_label")
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (state.connectedScenesMode) colors.mintSoft else colors.well,
+                            border = BorderStroke(
+                                0.75.dp,
+                                if (state.connectedScenesMode) colors.mint.copy(alpha = 0.55f) else colors.border
+                            ),
+                            modifier = Modifier
+                                .clickable { viewModel.toggleConnectedScenesMode() }
+                                .testTag("timeline_connected_mode_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ViewCarousel,
+                                    contentDescription = "Whole Reel connected mode",
+                                    tint = if (state.connectedScenesMode) colors.mint else colors.inkSlate,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                if (state.timelineExpanded) {
+                                    Text(
+                                        if (state.connectedScenesMode) "Reel" else "Scene",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (state.connectedScenesMode) colors.mint else colors.inkSlate
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { viewModel.openSheet(StudioSheet.LAYERS) },
+                            modifier = Modifier
+                                .size(28.dp)
+                                .testTag("timeline_layers_button")
+                        ) {
+                            Icon(Icons.Rounded.Layers, contentDescription = "Layers", tint = colors.sky, modifier = Modifier.size(17.dp))
+                        }
+                        IconButton(
+                            onClick = { viewModel.toggleTimelineExpanded() },
+                            modifier = Modifier
+                                .size(28.dp)
+                                .testTag("timeline_collapse_toggle")
+                        ) {
+                            Icon(
+                                if (state.timelineExpanded) Icons.AutoMirrored.Rounded.KeyboardArrowRight else Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = "Expand or collapse timeline",
+                                tint = colors.ink
+                            )
+                        }
+                    }
+                }
+
+                if (state.timelineExpanded) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .background(colors.well)
+                            .padding(top = 4.dp)
+                    ) {
+                        if (state.connectedScenesMode) {
+                            ConnectedReelSequenceBar(state = state, viewModel = viewModel)
+                        }
+                        if (!showTracksTab) {
+                            val frameRanges = remember(scene, state.selectedLayerId) {
+                                TimelineEngine.calculateLayerFrameRanges(scene, state.selectedLayerId)
+                            }
+                            val isStaticLayer = state.selectedLayer?.effectiveIsStatic == true
+                            val currentRange = if (isStaticLayer) frameRanges.firstOrNull() else frameRanges.getOrNull(selectedIdx)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TimelineActionChip(
+                                    label = "Blank +",
+                                    icon = Icons.Rounded.Add,
+                                    containerColor = colors.coralSoft,
+                                    contentColor = colors.coral,
+                                    testTag = "frame_add_blank",
+                                    onClick = { viewModel.addBlankFrameAfterSelected() }
+                                )
+                                TimelineActionChip(
+                                    label = "Dup",
+                                    icon = Icons.Rounded.ContentCopy,
+                                    containerColor = colors.lavenderSoft,
+                                    contentColor = colors.lavender,
+                                    testTag = "frame_duplicate",
+                                    onClick = { viewModel.duplicateSelectedFrame() }
+                                )
+                                if (selectedFrame != null) {
+                                    val staticHold = state.selectedLayer?.holdFrames ?: 0
+                                    val animatedHold = selectedFrame.exposureForLayer(state.selectedLayerId)
+                                    val activeHold = if (isStaticLayer) staticHold else animatedHold
+                                    val holdLabel = when {
+                                        isStaticLayer && staticHold <= 0 -> "Scene"
+                                        isStaticLayer -> "${staticHold}f"
+                                        currentRange != null && animatedHold > 1 -> "f${currentRange.startTick}-${currentRange.endTick}"
+                                        else -> "${animatedHold}f"
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isStaticLayer) colors.skySoft else colors.surfaceElevated,
+                                        border = BorderStroke(
+                                            0.75.dp,
+                                            if (isStaticLayer) colors.sky.copy(alpha = 0.45f) else colors.border
+                                        ),
+                                        modifier = Modifier.testTag("timeline_layer_hold_pill")
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                "−",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = if (isStaticLayer) colors.sky else colors.ink,
+                                                modifier = Modifier
+                                                    .clickable {
+                                                        if (isStaticLayer) {
+                                                            val next = if (staticHold <= 1) 0 else staticHold - 1
+                                                            viewModel.setSelectedLayerExposure(next)
+                                                        } else {
+                                                            viewModel.setSelectedLayerExposure((animatedHold - 1).coerceAtLeast(1))
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                    .testTag("timeline_hold_minus")
+                                            )
+                                            Text(
+                                                holdLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isStaticLayer) colors.sky else colors.ink,
+                                                modifier = Modifier
+                                                    .clickable { showHoldDialog = true }
+                                                    .padding(horizontal = 3.dp, vertical = 3.dp)
+                                                    .testTag("timeline_hold_value")
+                                            )
+                                            Text(
+                                                "+",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = if (isStaticLayer) colors.sky else colors.ink,
+                                                modifier = Modifier
+                                                    .clickable {
+                                                        val next = if (isStaticLayer && staticHold <= 0) {
+                                                            scene.totalExposureTicks().coerceAtLeast(1) + 1
+                                                        } else {
+                                                            activeHold + 1
+                                                        }
+                                                        viewModel.setSelectedLayerExposure(next)
+                                                    }
+                                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                                    .testTag("timeline_hold_plus")
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.reorderFrame(selectedIdx, selectedIdx - 1) },
+                                        enabled = selectedIdx > 0,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .testTag("frame_move_left")
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                            contentDescription = "Move frame left",
+                                            tint = if (selectedIdx > 0) colors.ink else colors.inkSlate.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.reorderFrame(selectedIdx, selectedIdx + 1) },
+                                        enabled = selectedIdx < orderedFrames.lastIndex,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .testTag("frame_move_right")
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                            contentDescription = "Move frame right",
+                                            tint = if (selectedIdx < orderedFrames.lastIndex) colors.ink else colors.inkSlate.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    TimelineActionChip(
+                                        label = if (selectedFrame.note.isBlank()) "Note" else "Note ✓",
+                                        icon = Icons.Rounded.EditNote,
+                                        containerColor = colors.butterSoft,
+                                        contentColor = colors.butter,
+                                        testTag = "frame_note_button",
+                                        onClick = { showFrameNoteDialog = true }
+                                    )
+                                    TimelineActionChip(
+                                        label = "Clear",
+                                        icon = Icons.Rounded.DeleteOutline,
+                                        containerColor = colors.surfaceElevated,
+                                        contentColor = colors.coral,
+                                        testTag = "frame_clear_cel",
+                                        onClick = { viewModel.clearActiveLayerOrFrame() }
+                                    )
+                                    TimelineActionChip(
+                                        label = "Del",
+                                        icon = Icons.Rounded.DeleteOutline,
+                                        containerColor = colors.surfaceElevated,
+                                        contentColor = colors.error,
+                                        testTag = "frame_delete",
+                                        onClick = { viewModel.deleteSelectedFrame() }
+                                    )
+                                }
+                            }
+
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 68.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .testTag("frame_timeline_strip")
+                            ) {
+                                gridItemsIndexed(orderedFrames, key = { _, f -> f.id }) { idx, frame ->
+                                    val visibleNumber = idx + 1
+                                    val isSelected = frame.id == state.selectedFrameId
+                                    FrameThumbnailCard(
+                                        project = project,
+                                        scene = scene,
+                                        frame = frame,
+                                        selectedLayerId = state.selectedLayerId,
+                                        visibleNumber = visibleNumber,
+                                        isSelected = isSelected,
+                                        onClick = { viewModel.selectFrame(frame.id) }
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                UnifiedTracksView(
+                                    project = project,
+                                    scene = scene,
+                                    playheadMs = state.playheadTimeMs,
+                                    selectedTrackId = state.selectedMotionTrackId,
+                                    onSeek = { viewModel.seekTimeMs(it) },
+                                    onSelectTrack = { trackId ->
+                                        viewModel.selectMotionTrack(trackId)
+                                        viewModel.openSheet(StudioSheet.MOTION_ACTION)
+                                    },
+                                    onAddMotion = {
+                                        viewModel.selectMotionTrack(null)
+                                        viewModel.openSheet(StudioSheet.MOTION_ACTION)
+                                    },
+                                    onQuickCameraZoom = {
+                                        viewModel.addCameraZoomPreset(1.18f, "Smooth 18% zoom-in")
+                                        viewModel.showToast("Added camera zoom keyframe")
+                                    },
+                                    verticalTracks = true
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -512,6 +914,7 @@ fun TimelinePanel(
                 }
             }
         }
+        }
     }
 
     if (showHoldDialog && selectedFrame != null) {
@@ -732,7 +1135,8 @@ private fun UnifiedTracksView(
     onSeek: (Long) -> Unit,
     onSelectTrack: (String) -> Unit,
     onAddMotion: () -> Unit,
-    onQuickCameraZoom: () -> Unit
+    onQuickCameraZoom: () -> Unit,
+    verticalTracks: Boolean = false
 ) {
     val colors = StudioTheme.colors
     val totalMs = scene.effectiveDurationMs(project.fps).coerceAtLeast(500L)
@@ -766,46 +1170,91 @@ private fun UnifiedTracksView(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TrackLanePill(
-                title = "Drawing Cels",
-                subtitle = "${scene.frames.size} frame(s) · ${scene.totalExposureTicks()} ticks",
-                color = colors.coralSoft,
-                accent = colors.coral,
-                selected = false,
-                onClick = {}
-            )
-
-            scene.motionTracks.forEach { track ->
-                val color = when (track.actionType) {
-                    MotionActionType.ORBIT, MotionActionType.FOLLOW_PATH -> colors.lavenderSoft to colors.lavender
-                    MotionActionType.MORPH, MotionActionType.PARTICLES -> colors.mintSoft to colors.mint
-                    else -> colors.skySoft to colors.sky
-                }
+        if (verticalTracks) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 TrackLanePill(
-                    title = track.name,
-                    subtitle = "${track.actionType.label} · ${track.startTimeMs / 1000f}s–${(track.startTimeMs + track.durationMs) / 1000f}s",
-                    color = color.first,
-                    accent = color.second,
-                    selected = track.id == selectedTrackId,
-                    onClick = { onSelectTrack(track.id) }
+                    title = "Drawing Cels",
+                    subtitle = "${scene.frames.size} frame(s) · ${scene.totalExposureTicks()} ticks",
+                    color = colors.coralSoft,
+                    accent = colors.coral,
+                    selected = false,
+                    fullWidth = true,
+                    onClick = {}
+                )
+
+                scene.motionTracks.forEach { track ->
+                    val color = when (track.actionType) {
+                        MotionActionType.ORBIT, MotionActionType.FOLLOW_PATH -> colors.lavenderSoft to colors.lavender
+                        MotionActionType.MORPH, MotionActionType.PARTICLES -> colors.mintSoft to colors.mint
+                        else -> colors.skySoft to colors.sky
+                    }
+                    TrackLanePill(
+                        title = track.name,
+                        subtitle = "${track.actionType.label} · ${track.startTimeMs / 1000f}s–${(track.startTimeMs + track.durationMs) / 1000f}s",
+                        color = color.first,
+                        accent = color.second,
+                        selected = track.id == selectedTrackId,
+                        fullWidth = true,
+                        onClick = { onSelectTrack(track.id) }
+                    )
+                }
+
+                TrackLanePill(
+                    title = "Camera",
+                    subtitle = if (scene.cameraTrack.keyframes.isEmpty()) "Tap to add zoom" else "${scene.cameraTrack.keyframes.size} keyframe(s)",
+                    color = colors.butterSoft,
+                    accent = colors.butter,
+                    icon = Icons.Rounded.Videocam,
+                    selected = false,
+                    fullWidth = true,
+                    onClick = onQuickCameraZoom
                 )
             }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TrackLanePill(
+                    title = "Drawing Cels",
+                    subtitle = "${scene.frames.size} frame(s) · ${scene.totalExposureTicks()} ticks",
+                    color = colors.coralSoft,
+                    accent = colors.coral,
+                    selected = false,
+                    onClick = {}
+                )
 
-            TrackLanePill(
-                title = "Camera",
-                subtitle = if (scene.cameraTrack.keyframes.isEmpty()) "Tap to add zoom" else "${scene.cameraTrack.keyframes.size} keyframe(s)",
-                color = colors.butterSoft,
-                accent = colors.butter,
-                icon = Icons.Rounded.Videocam,
-                selected = false,
-                onClick = onQuickCameraZoom
-            )
+                scene.motionTracks.forEach { track ->
+                    val color = when (track.actionType) {
+                        MotionActionType.ORBIT, MotionActionType.FOLLOW_PATH -> colors.lavenderSoft to colors.lavender
+                        MotionActionType.MORPH, MotionActionType.PARTICLES -> colors.mintSoft to colors.mint
+                        else -> colors.skySoft to colors.sky
+                    }
+                    TrackLanePill(
+                        title = track.name,
+                        subtitle = "${track.actionType.label} · ${track.startTimeMs / 1000f}s–${(track.startTimeMs + track.durationMs) / 1000f}s",
+                        color = color.first,
+                        accent = color.second,
+                        selected = track.id == selectedTrackId,
+                        onClick = { onSelectTrack(track.id) }
+                    )
+                }
+
+                TrackLanePill(
+                    title = "Camera",
+                    subtitle = if (scene.cameraTrack.keyframes.isEmpty()) "Tap to add zoom" else "${scene.cameraTrack.keyframes.size} keyframe(s)",
+                    color = colors.butterSoft,
+                    accent = colors.butter,
+                    icon = Icons.Rounded.Videocam,
+                    selected = false,
+                    onClick = onQuickCameraZoom
+                )
+            }
         }
     }
 }
@@ -818,6 +1267,7 @@ private fun TrackLanePill(
     accent: Color,
     selected: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    fullWidth: Boolean = false,
     onClick: () -> Unit
 ) {
     val colors = StudioTheme.colors
@@ -826,7 +1276,7 @@ private fun TrackLanePill(
         color = color,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) accent else colors.border),
         modifier = Modifier
-            .width(164.dp)
+            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier.width(164.dp))
             .clickable(onClick = onClick)
     ) {
         Row(

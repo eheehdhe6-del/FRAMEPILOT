@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -139,6 +141,13 @@ fun StudioScreen(
             viewModel.importBackgroundImageFromUri(uri)
         }
     }
+    val importVideoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importBackgroundVideoFromUri(uri)
+        }
+    }
 
     LaunchedEffect(projectId) {
         viewModel.loadProject(projectId)
@@ -188,324 +197,524 @@ fun StudioScreen(
             )
         }
     ) { _ ->
-        Column(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            if (!state.isCanvasFullscreen) {
-                // Unified Edge-to-Edge Obsidian/Editorial Studio Header
-                Surface(
-                    color = colors.surface,
-                    shadowElevation = if (colors.isDark) 4.dp else 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .displayCutoutPadding()
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isLandscapeSideDock = maxWidth > maxHeight && maxWidth >= 560.dp && maxHeight < 680.dp
+            val activeBg = state.activeScene?.background
+            val hasVideo = !activeBg?.videoUri.isNullOrBlank()
+            val hasPhoto = !hasVideo && !activeBg?.imageUri.isNullOrBlank()
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (!state.isCanvasFullscreen) {
+                    // Unified Edge-to-Edge Obsidian/Editorial Studio Header
+                    Surface(
+                        color = colors.surface,
+                        shadowElevation = if (colors.isDark) 4.dp else 2.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        StudioTopBar(
-                            state = state,
-                            isDark = isDark,
-                            onBack = {
-                                viewModel.flushSave()
-                                onBackToLibrary()
-                            },
-                            onOpenPlanner = { viewModel.openSheet(StudioSheet.SCENE_PLANNER) },
-                            onUndo = { viewModel.undo() },
-                            onRedo = { viewModel.redo() },
-                            onExport = {
-                                viewModel.flushSave()
-                                state.project?.id?.let(onOpenExport)
-                            },
-                            showMoreMenu = showMoreMenu,
-                            onToggleMoreMenu = { showMoreMenu = it },
-                            onToggleTheme = { ThemePreferenceStore.toggleDarkMode(context) },
-                            onToggleFullscreen = { viewModel.toggleCanvasFullscreen() },
-                            onRequestClearAll = { showClearConfirmDialog = true },
-                            onRenameProject = { showRenameDialog = true },
-                            onReplayTutorial = { viewModel.startTutorial() }
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .displayCutoutPadding()
+                        ) {
+                            StudioTopBar(
+                                state = state,
+                                isDark = isDark,
+                                onBack = {
+                                    viewModel.flushSave()
+                                    onBackToLibrary()
+                                },
+                                onOpenPlanner = { viewModel.openSheet(StudioSheet.SCENE_PLANNER) },
+                                onUndo = { viewModel.undo() },
+                                onRedo = { viewModel.redo() },
+                                onExport = {
+                                    viewModel.flushSave()
+                                    state.project?.id?.let(onOpenExport)
+                                },
+                                showMoreMenu = showMoreMenu,
+                                onToggleMoreMenu = { showMoreMenu = it },
+                                onToggleTheme = { ThemePreferenceStore.toggleDarkMode(context) },
+                                onToggleFullscreen = { viewModel.toggleCanvasFullscreen() },
+                                onRequestClearAll = { showClearConfirmDialog = true },
+                                onRenameProject = { showRenameDialog = true },
+                                onReplayTutorial = { viewModel.startTutorial() }
+                            )
 
-                        // Integrated Mode Strip: Static Action Bar vs Animation Mode Switcher + AI Note Pill
-                        if (state.isStaticProject) {
-                            val proj = state.project
-                            val hasPhoto = !state.activeScene?.background?.imageUri.isNullOrBlank()
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 6.dp)
-                                    .testTag("static_studio_strip"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.well,
-                                    border = BorderStroke(0.75.dp, colors.border),
+                            // Integrated Mode Strip: Static Action Bar vs Animation Mode Switcher + Media Import + AI Note Pill
+                            if (state.isStaticProject) {
+                                val proj = state.project
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { viewModel.openSheet(StudioSheet.SCENE_PLANNER) }
-                                        .testTag("static_dimensions_chip")
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(
+                                            start = 10.dp,
+                                            end = 10.dp,
+                                            top = if (isLandscapeSideDock) 0.dp else 2.dp,
+                                            bottom = if (isLandscapeSideDock) 3.dp else 6.dp
+                                        )
+                                        .testTag("static_studio_strip"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.well,
+                                        border = BorderStroke(0.75.dp, colors.border),
+                                        modifier = Modifier
+                                            .clickable { viewModel.openSheet(StudioSheet.SCENE_PLANNER) }
+                                            .testTag("static_dimensions_chip")
                                     ) {
-                                        Icon(
-                                            Icons.Rounded.AspectRatio,
-                                            contentDescription = "Edit canvas dimensions and brief",
-                                            tint = colors.sky,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            "${proj?.canvasWidth ?: 1080}×${proj?.canvasHeight ?: 1350} · ${proj?.aspectRatioLabel ?: "4:5"}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = colors.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (hasPhoto) colors.mintSoft else colors.coralSoft,
-                                    border = BorderStroke(
-                                        0.75.dp,
-                                        if (hasPhoto) colors.mint.copy(alpha = 0.45f) else colors.coral.copy(alpha = 0.45f)
-                                    ),
-                                    modifier = Modifier
-                                        .clickable {
-                                            importImagePicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.AspectRatio,
+                                                contentDescription = "Edit canvas dimensions and brief",
+                                                tint = colors.sky,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(
+                                                "${proj?.canvasWidth ?: 1080}×${proj?.canvasHeight ?: 1350} · ${proj?.aspectRatioLabel ?: "4:5"}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = colors.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        .testTag("studio_import_image_button")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            Icons.Rounded.AddPhotoAlternate,
-                                            contentDescription = "Import background image",
-                                            tint = if (hasPhoto) colors.mint else colors.coral,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            if (hasPhoto) "Replace Photo" else "Import Image",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (hasPhoto) colors.mint else colors.coral,
-                                            maxLines = 1
-                                        )
                                     }
-                                }
 
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.lavenderSoft,
-                                    border = BorderStroke(0.75.dp, colors.lavender.copy(alpha = 0.42f)),
-                                    modifier = Modifier
-                                        .clickable { viewModel.openSheet(StudioSheet.AI_INSPECTOR) }
-                                        .testTag("studio_ai_describe_pill")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (hasPhoto) colors.mintSoft else colors.coralSoft,
+                                        border = BorderStroke(
+                                            0.75.dp,
+                                            if (hasPhoto) colors.mint.copy(alpha = 0.45f) else colors.coral.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .clickable {
+                                                importImagePicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            }
+                                            .testTag("studio_import_image_button")
                                     ) {
-                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = "Describe for AI", tint = colors.lavender, modifier = Modifier.size(13.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("AI Note", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.lavender)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.AddPhotoAlternate,
+                                                contentDescription = "Import background image",
+                                                tint = if (hasPhoto) colors.mint else colors.coral,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                if (hasPhoto) "Photo ✓" else "Import Image",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (hasPhoto) colors.mint else colors.coral,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (hasVideo) colors.mintSoft else colors.skySoft,
+                                        border = BorderStroke(
+                                            0.75.dp,
+                                            if (hasVideo) colors.mint.copy(alpha = 0.45f) else colors.sky.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .clickable {
+                                                importVideoPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                                )
+                                            }
+                                            .testTag("studio_import_video_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.VideoLibrary,
+                                                contentDescription = "Import background video",
+                                                tint = if (hasVideo) colors.mint else colors.sky,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                if (hasVideo) "Video ✓" else "Import Video",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (hasVideo) colors.mint else colors.sky,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.lavenderSoft,
+                                        border = BorderStroke(0.75.dp, colors.lavender.copy(alpha = 0.42f)),
+                                        modifier = Modifier
+                                            .clickable { viewModel.openSheet(StudioSheet.AI_INSPECTOR) }
+                                            .testTag("studio_ai_describe_pill")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Describe for AI", tint = colors.lavender, modifier = Modifier.size(13.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("AI Note", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.lavender)
+                                        }
                                     }
                                 }
-                            }
-                        } else {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = colors.well,
-                                    border = BorderStroke(0.75.dp, colors.border),
-                                    modifier = Modifier.weight(1f)
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(
+                                            start = 10.dp,
+                                            end = 10.dp,
+                                            top = if (isLandscapeSideDock) 0.dp else 2.dp,
+                                            bottom = if (isLandscapeSideDock) 3.dp else 5.dp
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = colors.well,
+                                        border = BorderStroke(0.75.dp, colors.border),
+                                        modifier = Modifier.widthIn(min = 200.dp)
                                     ) {
-                                        StudioMode.entries.forEach { mode ->
-                                            val selected = state.activeMode == mode
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (selected) colors.surfaceElevated else Color.Transparent,
-                                                border = if (selected && colors.isDark) {
-                                                    BorderStroke(0.75.dp, colors.border)
-                                                } else null,
-                                                shadowElevation = if (selected) 2.dp else 0.dp,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clickable { viewModel.setMode(mode) }
-                                                    .testTag("mode_tab_${mode.name.lowercase()}")
-                                            ) {
-                                                Text(
-                                                    mode.label,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (selected) colors.coral else colors.inkSlate,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    textAlign = TextAlign.Center,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                                                )
+                                        Row(
+                                            modifier = Modifier.padding(2.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            StudioMode.entries.forEach { mode ->
+                                                val selected = state.activeMode == mode
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = if (selected) colors.surfaceElevated else Color.Transparent,
+                                                    border = if (selected && colors.isDark) {
+                                                        BorderStroke(0.75.dp, colors.border)
+                                                    } else null,
+                                                    shadowElevation = if (selected) 2.dp else 0.dp,
+                                                    modifier = Modifier
+                                                        .clickable { viewModel.setMode(mode) }
+                                                        .testTag("mode_tab_${mode.name.lowercase()}")
+                                                ) {
+                                                    Text(
+                                                        mode.label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                        color = if (selected) colors.coral else colors.inkSlate,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        textAlign = TextAlign.Center,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
-                                }
 
-                                Spacer(Modifier.width(8.dp))
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.lavenderSoft,
-                                    border = BorderStroke(0.75.dp, colors.lavender.copy(alpha = 0.42f)),
-                                    modifier = Modifier
-                                        .clickable { viewModel.openSheet(StudioSheet.AI_INSPECTOR) }
-                                        .testTag("studio_ai_describe_pill")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (hasPhoto) colors.mintSoft else colors.coralSoft,
+                                        border = BorderStroke(
+                                            0.75.dp,
+                                            if (hasPhoto) colors.mint.copy(alpha = 0.45f) else colors.coral.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .clickable {
+                                                importImagePicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            }
+                                            .testTag("studio_import_image_button")
                                     ) {
-                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = "Describe for AI", tint = colors.lavender, modifier = Modifier.size(13.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("AI Note", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.lavender)
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.AddPhotoAlternate,
+                                                contentDescription = "Import background image",
+                                                tint = if (hasPhoto) colors.mint else colors.coral,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                if (hasPhoto) "Photo ✓" else "Image",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (hasPhoto) colors.mint else colors.coral,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (hasVideo) colors.mintSoft else colors.skySoft,
+                                        border = BorderStroke(
+                                            0.75.dp,
+                                            if (hasVideo) colors.mint.copy(alpha = 0.45f) else colors.sky.copy(alpha = 0.45f)
+                                        ),
+                                        modifier = Modifier
+                                            .clickable {
+                                                importVideoPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                                )
+                                            }
+                                            .testTag("studio_import_video_button")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.VideoLibrary,
+                                                contentDescription = "Import background video",
+                                                tint = if (hasVideo) colors.mint else colors.sky,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(
+                                                if (hasVideo) "Video ✓" else "Video",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (hasVideo) colors.mint else colors.sky,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = colors.lavenderSoft,
+                                        border = BorderStroke(0.75.dp, colors.lavender.copy(alpha = 0.42f)),
+                                        modifier = Modifier
+                                            .clickable { viewModel.openSheet(StudioSheet.AI_INSPECTOR) }
+                                            .testTag("studio_ai_describe_pill")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Describe for AI", tint = colors.lavender, modifier = Modifier.size(13.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("AI Note", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = colors.lavender)
+                                        }
                                     }
                                 }
                             }
+
+                            HorizontalDivider(thickness = 0.75.dp, color = colors.border)
                         }
-
-                        HorizontalDivider(thickness = 0.75.dp, color = colors.border)
                     }
-                }
 
-                // Optional Beginner Tutorial Strip
-                AnimatedVisibility(visible = state.tutorialStep != null && state.activeSheet != StudioSheet.POSE_EDITOR) {
-                    val step = state.tutorialStep ?: 0
-                    Surface(
-                        color = colors.butterSoft,
-                        border = BorderStroke(0.75.dp, colors.border),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    // Optional Beginner Tutorial Strip
+                    AnimatedVisibility(visible = state.tutorialStep != null && state.activeSheet != StudioSheet.POSE_EDITOR) {
+                        val step = state.tutorialStep ?: 0
+                        Surface(
+                            color = colors.butterSoft,
+                            border = BorderStroke(0.75.dp, colors.border),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                TUTORIAL_TIPS.getOrElse(step) { TUTORIAL_TIPS.last() },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.ink,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = { viewModel.advanceTutorial() }) {
-                                Text(if (step >= 9) "Finish" else "Next", color = colors.coral)
-                            }
-                            IconButton(onClick = { viewModel.dismissTutorial() }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Dismiss tutorial", tint = colors.ink, modifier = Modifier.size(16.dp))
+                            Row(
+                                modifier = Modifier
+                                    .displayCutoutPadding()
+                                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    TUTORIAL_TIPS.getOrElse(step) { TUTORIAL_TIPS.last() },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.ink,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { viewModel.advanceTutorial() }) {
+                                    Text(if (step >= 9) "Finish" else "Next", color = colors.coral)
+                                }
+                                IconButton(onClick = { viewModel.dismissTutorial() }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss tutorial", tint = colors.ink, modifier = Modifier.size(16.dp))
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // Main Canvas + Docked Bottom Workspace
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
-                val workspaceHeight = maxHeight
-                val maxPosePanelHeight = (workspaceHeight * 0.52f).coerceIn(170.dp, 350.dp)
+                // Main Canvas + Adaptive Docked Panel (Side-by-side Row on Landscape, Vertical Stack on Portrait)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val workspaceHeight = maxHeight
+                    val workspaceWidth = maxWidth
+                    val maxPosePanelHeight = (workspaceHeight * 0.52f).coerceIn(170.dp, 350.dp)
 
-                Column(modifier = Modifier.fillMaxSize()) {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    ) {
-                        val isWide = maxWidth >= 680.dp
-                        val useVerticalToolRail = maxHeight >= 300.dp
+                    if (isLandscapeSideDock && !state.isCanvasFullscreen) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            ) {
+                                val isWide = maxWidth >= 680.dp
+                                val useVerticalToolRail = maxHeight >= 250.dp
 
-                        StudioCanvas(
-                            state = state,
-                            viewModel = viewModel,
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        // Floating Procreate-style Frosted Glass Tool Rail
-                        if (state.activeSheet != StudioSheet.POSE_EDITOR && !(state.isCanvasFullscreen && state.hideToolsInFullscreen)) {
-                            val dockInsetsModifier = if (state.isCanvasFullscreen) {
-                                Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
-                            } else {
-                                Modifier
-                            }
-                            if (useVerticalToolRail) {
-                                ToolDockVertical(
+                                StudioCanvas(
                                     state = state,
                                     viewModel = viewModel,
-                                    showShapesMenu = showShapesMenu,
-                                    onToggleShapes = { showShapesMenu = it },
-                                    compact = !isWide,
-                                    modifier = dockInsetsModifier
-                                        .align(Alignment.TopStart)
-                                        .padding(
-                                            start = 8.dp,
-                                            top = if (state.isCanvasFullscreen) 92.dp else 46.dp,
-                                            bottom = 8.dp
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                if (state.activeSheet != StudioSheet.POSE_EDITOR) {
+                                    val dockInsetsModifier = Modifier.displayCutoutPadding()
+                                    if (useVerticalToolRail) {
+                                        ToolDockVertical(
+                                            state = state,
+                                            viewModel = viewModel,
+                                            showShapesMenu = showShapesMenu,
+                                            onToggleShapes = { showShapesMenu = it },
+                                            compact = !isWide,
+                                            modifier = dockInsetsModifier
+                                                .align(Alignment.TopStart)
+                                                .padding(start = 8.dp, top = 44.dp, bottom = 8.dp)
                                         )
+                                    } else {
+                                        ToolDockHorizontal(
+                                            state = state,
+                                            viewModel = viewModel,
+                                            showShapesMenu = showShapesMenu,
+                                            onToggleShapes = { showShapesMenu = it },
+                                            compact = true,
+                                            modifier = dockInsetsModifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(start = 8.dp, end = 64.dp, bottom = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (state.activeSheet == StudioSheet.POSE_EDITOR && !state.isStaticProject) {
+                                PoseEditorPanel(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onDismiss = { viewModel.closeSheet() },
+                                    maxPanelHeight = workspaceHeight,
+                                    isSidePanel = true,
+                                    modifier = Modifier
+                                        .width(if (workspaceWidth >= 780.dp) 310.dp else 264.dp)
+                                        .fillMaxHeight()
+                                )
+                            } else if (state.isStaticProject) {
+                                SlideDeckPanel(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    isSidePanel = true,
+                                    modifier = Modifier
+                                        .width(if (state.slideDeckExpanded) 238.dp else 132.dp)
+                                        .fillMaxHeight()
                                 )
                             } else {
-                                ToolDockHorizontal(
+                                TimelinePanel(
                                     state = state,
                                     viewModel = viewModel,
-                                    showShapesMenu = showShapesMenu,
-                                    onToggleShapes = { showShapesMenu = it },
-                                    compact = true,
-                                    modifier = dockInsetsModifier
-                                        .align(Alignment.BottomStart)
-                                        .padding(start = 8.dp, end = 64.dp, bottom = 6.dp)
+                                    isSidePanel = true,
+                                    modifier = Modifier
+                                        .width(if (state.timelineExpanded) 256.dp else 136.dp)
+                                        .fillMaxHeight()
                                 )
                             }
                         }
-                    }
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            ) {
+                                val isWide = maxWidth >= 680.dp
+                                val useVerticalToolRail = maxHeight >= 300.dp
 
-                    // Docked 2D Pose Editor OR Collapsible Bottom Slide Deck / Timeline & Tracks Workspace
-                    if (state.activeSheet == StudioSheet.POSE_EDITOR && !state.isStaticProject) {
-                        PoseEditorPanel(
-                            state = state,
-                            viewModel = viewModel,
-                            onDismiss = { viewModel.closeSheet() },
-                            maxPanelHeight = maxPosePanelHeight
-                        )
-                    } else if (!state.isCanvasFullscreen) {
-                        if (state.isStaticProject) {
-                            SlideDeckPanel(
-                                state = state,
-                                viewModel = viewModel
-                            )
-                        } else {
-                            TimelinePanel(
-                                state = state,
-                                viewModel = viewModel
-                            )
+                                StudioCanvas(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                // Floating Procreate-style Frosted Glass Tool Rail
+                                if (state.activeSheet != StudioSheet.POSE_EDITOR && !(state.isCanvasFullscreen && state.hideToolsInFullscreen)) {
+                                    val dockInsetsModifier = if (state.isCanvasFullscreen) {
+                                        Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                                    } else {
+                                        Modifier
+                                    }
+                                    if (useVerticalToolRail) {
+                                        ToolDockVertical(
+                                            state = state,
+                                            viewModel = viewModel,
+                                            showShapesMenu = showShapesMenu,
+                                            onToggleShapes = { showShapesMenu = it },
+                                            compact = !isWide,
+                                            modifier = dockInsetsModifier
+                                                .align(Alignment.TopStart)
+                                                .padding(
+                                                    start = 8.dp,
+                                                    top = if (state.isCanvasFullscreen) 92.dp else 46.dp,
+                                                    bottom = 8.dp
+                                                )
+                                        )
+                                    } else {
+                                        ToolDockHorizontal(
+                                            state = state,
+                                            viewModel = viewModel,
+                                            showShapesMenu = showShapesMenu,
+                                            onToggleShapes = { showShapesMenu = it },
+                                            compact = true,
+                                            modifier = dockInsetsModifier
+                                                .align(Alignment.BottomStart)
+                                                .padding(start = 8.dp, end = 64.dp, bottom = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Docked 2D Pose Editor OR Collapsible Bottom Slide Deck / Timeline & Tracks Workspace
+                            if (state.activeSheet == StudioSheet.POSE_EDITOR && !state.isStaticProject) {
+                                PoseEditorPanel(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onDismiss = { viewModel.closeSheet() },
+                                    maxPanelHeight = maxPosePanelHeight
+                                )
+                            } else if (!state.isCanvasFullscreen) {
+                                if (state.isStaticProject) {
+                                    SlideDeckPanel(
+                                        state = state,
+                                        viewModel = viewModel
+                                    )
+                                } else {
+                                    TimelinePanel(
+                                        state = state,
+                                        viewModel = viewModel
+                                    )
+                                }
+                            }
                         }
                     }
                 }

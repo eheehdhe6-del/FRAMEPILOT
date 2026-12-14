@@ -1053,5 +1053,59 @@ class CanvasMotionAndExportTests {
         assertTrue(spatial.contains("Simple AI Quick-Read Summary (Easy Read for Any Model)"))
         assertTrue(spatial.contains("1080×1920 px"))
     }
+
+    @Test
+    fun `reference video background exports cleanly in both animation and static graphic modes and survives zip roundtrip`() {
+        val animVideoProj = SampleProjects.createBlankProject(
+            name = "Video Reference Reel",
+            width = 1080,
+            height = 1920,
+            aspectLabel = "9:16",
+            fps = 24,
+            projectType = com.example.domain.model.ProjectType.ANIMATION,
+            initialImageUri = "file:///tmp/ref_poster.jpg",
+            initialVideoUri = "file:///tmp/ref_clip.mp4",
+            initialVideoDurationMs = 4500L
+        )
+        assertEquals(BackgroundType.VIDEO, animVideoProj.scenes.single().background.type)
+        assertEquals("file:///tmp/ref_clip.mp4", animVideoProj.scenes.single().background.videoUri)
+        assertEquals("file:///tmp/ref_poster.jpg", animVideoProj.scenes.single().background.imageUri)
+        assertEquals(4500L, animVideoProj.scenes.single().effectiveDurationMs(24))
+
+        val animPkg = PackageExporter.generatePackage(animVideoProj)
+        val animPrompt = animPkg.files.getValue("OPENCODE-PROMPT.md")
+        val animSpatial = animPkg.files.getValue("sketches/spatial-map.md")
+        assertTrue(animPrompt.contains("ref_clip.mp4"))
+        assertTrue(animPrompt.contains("4.5s"))
+        assertTrue(animSpatial.contains("ref_clip.mp4"))
+
+        val staticVideoProj = SampleProjects.createBlankProject(
+            name = "Static Video Frame Deck",
+            width = 1080,
+            height = 1350,
+            aspectLabel = "4:5",
+            fps = 1,
+            projectType = com.example.domain.model.ProjectType.STATIC_GRAPHIC,
+            creativeBrief = "Poster layout traced from video frame",
+            initialImageUri = "file:///tmp/slide_poster.jpg",
+            initialVideoUri = "file:///tmp/slide_ref.mp4",
+            initialVideoDurationMs = 3200L
+        )
+        val staticPkg = PackageExporter.generatePackage(staticVideoProj)
+        val staticPrompt = staticPkg.files.getValue("OPENCODE-PROMPT.md")
+        val deckJson = staticPkg.files.getValue("slides-deck.json")
+        val briefMd = staticPkg.files.getValue("design-brief.md")
+        assertTrue(staticPrompt.contains("slide_ref.mp4"))
+        assertTrue(deckJson.contains("\"videoUri\": \"file:///tmp/slide_ref.mp4\""))
+        assertTrue(deckJson.contains("\"videoDurationMs\": 3200"))
+        assertTrue(briefMd.contains("slide_ref.mp4"))
+
+        val reimported = PackageImporter.importBytes(PackageExporter.exportToZipBytes(staticVideoProj), assignNewId = false).project
+        val reBg = reimported.scenes.single().background
+        assertEquals(BackgroundType.VIDEO, reBg.type)
+        assertEquals("file:///tmp/slide_ref.mp4", reBg.videoUri)
+        assertEquals(3200L, reBg.videoDurationMs)
+    }
 }
+
 

@@ -12,14 +12,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -65,7 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.FramePilotProject
 import com.example.domain.model.Scene
-import com.example.ui.components.rememberSceneBackgroundBitmap
+import com.example.ui.components.rememberSceneBackdropBitmap
 import com.example.ui.components.renderSceneDocument
 import com.example.ui.theme.StudioTheme
 import kotlin.math.min
@@ -74,7 +77,8 @@ import kotlin.math.min
 fun SlideDeckPanel(
     state: StudioUiState,
     viewModel: StudioViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isSidePanel: Boolean = false
 ) {
     val project = state.project ?: return
     val orderedSlides = remember(project.scenes) { project.scenes.sortedBy { it.orderIndex } }
@@ -87,12 +91,227 @@ fun SlideDeckPanel(
     Surface(
         color = colors.surface,
         border = BorderStroke(0.75.dp, colors.border),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = if (isSidePanel) {
+            RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
+        } else {
+            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+        },
         shadowElevation = 10.dp,
         modifier = modifier
-            .fillMaxWidth()
+            .then(if (isSidePanel) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
             .testTag("slide_deck_panel")
     ) {
+        if (isSidePanel) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .navigationBarsPadding()
+                    .padding(vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(
+                        onClick = { viewModel.stepSlide(-1) },
+                        enabled = selectedIdx > 0,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .testTag("slide_prev_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.ChevronLeft,
+                            contentDescription = "Previous slide",
+                            tint = if (selectedIdx > 0) colors.ink else colors.inkSlate.copy(alpha = 0.3f)
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.lavenderSoft,
+                        border = BorderStroke(0.75.dp, colors.lavender.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clickable { viewModel.openSheet(StudioSheet.SCENE_PLANNER) }
+                            .testTag("slide_indicator_pill")
+                    ) {
+                        Text(
+                            if (state.slideDeckExpanded) "Slide ${selectedIdx + 1}/${orderedSlides.size}" else "${selectedIdx + 1}/${orderedSlides.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.lavender,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.stepSlide(+1) },
+                        enabled = selectedIdx < orderedSlides.lastIndex,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .testTag("slide_next_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = "Next slide",
+                            tint = if (selectedIdx < orderedSlides.lastIndex) colors.ink else colors.inkSlate.copy(alpha = 0.3f)
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.toggleSlideDeckExpanded() },
+                        modifier = Modifier
+                            .size(30.dp)
+                            .testTag("slide_deck_expand_button")
+                    ) {
+                        Icon(
+                            if (state.slideDeckExpanded) Icons.Rounded.ChevronRight else Icons.Rounded.ChevronLeft,
+                            contentDescription = if (state.slideDeckExpanded) "Collapse slide strip" else "Expand slide strip",
+                            tint = colors.inkSlate
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.coral,
+                        modifier = Modifier
+                            .clickable { viewModel.addBlankSlide() }
+                            .testTag("slide_add_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                            Text("Slide", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.well,
+                        border = BorderStroke(0.75.dp, colors.border),
+                        modifier = Modifier
+                            .clickable { viewModel.duplicateSlide(activeSlide.id) }
+                            .testTag("slide_duplicate_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate slide", tint = colors.ink, modifier = Modifier.size(13.dp))
+                            Text("Dup", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colors.ink, maxLines = 1)
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.well,
+                        border = BorderStroke(0.75.dp, colors.border),
+                        modifier = Modifier
+                            .clickable { viewModel.openSheet(StudioSheet.LAYERS) }
+                            .testTag("slide_layers_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Rounded.Layers, contentDescription = "Layers", tint = colors.sky, modifier = Modifier.size(13.dp))
+                            if (state.slideDeckExpanded) {
+                                Text("Layers", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = colors.ink, maxLines = 1)
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = { viewModel.moveSlide(activeSlide.id, -1) },
+                        enabled = selectedIdx > 0,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("slide_move_left_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = "Move slide earlier",
+                            tint = if (selectedIdx > 0) colors.ink else colors.inkSlate.copy(alpha = 0.3f),
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.moveSlide(activeSlide.id, +1) },
+                        enabled = selectedIdx < orderedSlides.lastIndex,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("slide_move_right_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Move slide later",
+                            tint = if (selectedIdx < orderedSlides.lastIndex) colors.ink else colors.inkSlate.copy(alpha = 0.3f),
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { renameTarget = activeSlide },
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("slide_rename_button")
+                    ) {
+                        Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = "Rename slide", tint = colors.inkSlate, modifier = Modifier.size(15.dp))
+                    }
+                    IconButton(
+                        onClick = { viewModel.deleteSlide(activeSlide.id) },
+                        enabled = orderedSlides.size > 1,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("slide_delete_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete slide",
+                            tint = if (orderedSlides.size > 1) colors.error else colors.inkSlate.copy(alpha = 0.3f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                if (state.slideDeckExpanded) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .background(colors.well.copy(alpha = 0.65f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        itemsIndexed(orderedSlides, key = { _, slide -> slide.id }) { idx, slide ->
+                            val isSelected = slide.id == activeSlide.id
+                            SlideThumbnailCard(
+                                project = project,
+                                slide = slide,
+                                slideIndex = idx,
+                                isSelected = isSelected,
+                                onSelect = { viewModel.selectSlide(slide.id) }
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -339,6 +558,7 @@ fun SlideDeckPanel(
                 }
             }
         }
+        }
     }
 
     renameTarget?.let { target ->
@@ -387,7 +607,7 @@ private fun SlideThumbnailCard(
 ) {
     val colors = StudioTheme.colors
     val textMeasurer = rememberTextMeasurer()
-    val bgBitmap = rememberSceneBackgroundBitmap(slide.background.imageUri, maxDim = 256)
+    val bgBitmap = rememberSceneBackdropBitmap(slide.background, playheadTimeMs = 0L, maxDim = 256)
     val thumbFrame = remember(slide.frames) { slide.orderedFrames().firstOrNull() }
     val thumbW = if (project.canvasWidth >= project.canvasHeight) 82.dp else 58.dp
     val thumbH = 62.dp

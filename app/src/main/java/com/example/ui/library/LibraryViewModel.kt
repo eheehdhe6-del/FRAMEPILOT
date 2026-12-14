@@ -51,6 +51,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         startTutorial: Boolean,
         creativeBrief: String = "",
         initialImageUri: Uri? = null,
+        initialVideoUri: Uri? = null,
         onCreated: (String) -> Unit
     ) {
         viewModelScope.launch {
@@ -71,24 +72,57 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                     p.copy(tutorialCompleted = !startTutorial)
                 }
             }
-            val copiedUri = if (initialImageUri != null) {
+
+            val videoAsset = if (initialVideoUri != null) {
+                store.importBackgroundVideo(baseProj.id, initialVideoUri)
+            } else null
+            val copiedImageUri = if (videoAsset == null && initialImageUri != null) {
                 store.importBackgroundImage(baseProj.id, initialImageUri)
             } else null
 
-            val finalProj = if (!copiedUri.isNullOrBlank()) {
-                baseProj.copy(
-                    scenes = baseProj.scenes.mapIndexed { idx, sc ->
-                        if (idx == 0) {
-                            sc.copy(
-                                background = sc.background.copy(
-                                    type = BackgroundType.IMAGE,
-                                    imageUri = copiedUri
+            val finalProj = when {
+                videoAsset != null -> {
+                    val durMs = if (projectType == ProjectType.ANIMATION && videoAsset.durationMs > 0L) {
+                        videoAsset.durationMs.coerceIn(1000L, 60000L)
+                    } else null
+                    baseProj.copy(
+                        scenes = baseProj.scenes.mapIndexed { idx, sc ->
+                            if (idx == 0) {
+                                sc.copy(
+                                    durationMs = durMs ?: sc.durationMs,
+                                    background = sc.background.copy(
+                                        type = BackgroundType.VIDEO,
+                                        videoUri = videoAsset.videoUri,
+                                        imageUri = videoAsset.posterImageUri,
+                                        videoDurationMs = videoAsset.durationMs,
+                                        environmentDescription = sc.background.environmentDescription.ifBlank {
+                                            "Imported reference video for layout, timing, and markup"
+                                        }
+                                    )
                                 )
-                            )
-                        } else sc
-                    }
-                )
-            } else baseProj
+                            } else sc
+                        }
+                    )
+                }
+                !copiedImageUri.isNullOrBlank() -> {
+                    baseProj.copy(
+                        scenes = baseProj.scenes.mapIndexed { idx, sc ->
+                            if (idx == 0) {
+                                sc.copy(
+                                    background = sc.background.copy(
+                                        type = BackgroundType.IMAGE,
+                                        imageUri = copiedImageUri,
+                                        environmentDescription = sc.background.environmentDescription.ifBlank {
+                                            "Imported base image / photo for layout and markup"
+                                        }
+                                    )
+                                )
+                            } else sc
+                        }
+                    )
+                }
+                else -> baseProj
+            }
 
             store.saveProject(finalProj)
             if (projectType == ProjectType.ANIMATION) {

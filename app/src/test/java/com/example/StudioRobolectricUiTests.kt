@@ -753,5 +753,67 @@ class StudioRobolectricUiTests {
         composeTestRule.onNodeWithTag("export_tab_design-brief.md").assertExists()
         composeTestRule.onNodeWithTag("export_tab_animation-plan.md").assertDoesNotExist()
     }
+
+    @Test
+    fun `both image and video import controls are exposed in animation and static modes across sheets and studio`() {
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 8_000) {
+            composeTestRule.onAllNodesWithTag("new_project_button").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // 1. NewProjectSheet exposes BOTH Image and Video import buttons in Animation AND Static modes
+        composeTestRule.onNodeWithTag("new_project_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("new_project_import_image_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("new_project_import_video_button").performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("project_type_static_graphic").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("new_project_import_image_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("new_project_import_video_button").performScrollTo().assertIsDisplayed()
+
+        // Create static project -> Studio shows BOTH Image and Video import chips
+        composeTestRule.onNodeWithTag("new_project_name_input").performScrollTo().performTextReplacement("Media Import Static")
+        composeTestRule.onNodeWithTag("start_creating_button").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            Thread.sleep(50)
+            composeTestRule.onAllNodesWithTag("studio_drawing_canvas").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("studio_import_image_button").assertExists()
+        composeTestRule.onNodeWithTag("studio_import_video_button").assertExists()
+
+        // Open Layers -> BackgroundEditorSheet -> verify BOTH Import Image and Import Video exist
+        composeTestRule.onNodeWithTag("slide_layers_button").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Backdrop", substring = false).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Backdrop").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithTag("background_import_image_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("background_import_image_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("background_import_video_button").performScrollTo().assertIsDisplayed()
+
+        // Close Backdrop sheet & go back to Library -> open Animation project -> verify BOTH Image and Video chips
+        composeTestRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("studio_back_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 8_000) {
+            composeTestRule.onAllNodesWithTag("library_projects_grid").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("library_projects_grid")
+            .performScrollToNode(hasTestTag("project_card_sample-park-butterfly"))
+        composeTestRule.onNodeWithTag("project_card_sample-park-butterfly").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 10_000) {
+            Thread.sleep(50)
+            composeTestRule.onAllNodesWithTag("studio_drawing_canvas").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("studio_import_image_button").assertExists()
+        composeTestRule.onNodeWithTag("studio_import_video_button").assertExists()
+    }
 }
+
 

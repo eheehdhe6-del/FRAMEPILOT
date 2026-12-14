@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -94,6 +96,7 @@ fun LayersSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 680.dp,
         containerColor = colors.surface,
         contentColor = colors.ink
     ) {
@@ -103,6 +106,7 @@ fun LayersSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 24.dp)
+                .imePadding()
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -513,19 +517,31 @@ fun BackgroundEditorSheet(
     var elementsText by remember(scene.id) { mutableStateOf(bg.elementsDescription.joinToString("\n")) }
     var textureNote by remember(scene.id) { mutableStateOf(bg.textureNote) }
     var imageUri by remember(scene.id, bg.imageUri) { mutableStateOf(bg.imageUri) }
+    var videoUri by remember(scene.id, bg.videoUri) { mutableStateOf(bg.videoUri) }
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             type = BackgroundType.IMAGE
+            videoUri = null
             viewModel.importBackgroundImageFromUri(uri)
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            type = BackgroundType.VIDEO
+            viewModel.importBackgroundVideoFromUri(uri)
         }
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 680.dp,
         containerColor = colors.surface,
         contentColor = colors.ink
     ) {
@@ -535,19 +551,20 @@ fun BackgroundEditorSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 24.dp)
+                .imePadding()
                 .navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                if (state.isStaticProject) "Backdrop & Base Image" else "Background & Environment",
+                if (state.isStaticProject) "Backdrop, Image & Video" else "Background, Image & Video",
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.ink
             )
             Text(
                 if (state.isStaticProject) {
-                    "Pick a solid/gradient backdrop or import an existing image to sketch layouts and annotations on top."
+                    "Pick a solid/gradient backdrop or import an image or video frame to sketch layouts and annotations on top."
                 } else {
-                    "Describe the world behind your characters so OpenCode understands sky, floor, trees, and light."
+                    "Describe the world behind your characters or import an image/video reference to animate and trace over."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSlate
@@ -612,30 +629,55 @@ fun BackgroundEditorSheet(
                         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, colors.border),
+                    border = BorderStroke(1.dp, if (type == BackgroundType.IMAGE && !imageUri.isNullOrBlank()) colors.mint else colors.border),
                     modifier = Modifier
                         .weight(1f)
                         .testTag("background_import_image_button")
                 ) {
-                    Icon(Icons.Rounded.Image, contentDescription = null, tint = colors.sky)
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (imageUri == null) "Import Base / Reference Photo" else "Replace Photo ✓", color = colors.ink)
+                    Icon(Icons.Rounded.Image, contentDescription = null, tint = colors.sky, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        if (type == BackgroundType.IMAGE && !imageUri.isNullOrBlank()) "Replace Image ✓" else "Import Image",
+                        color = colors.ink,
+                        maxLines = 1
+                    )
                 }
-                if (!imageUri.isNullOrBlank()) {
-                    OutlinedButton(
-                        onClick = {
-                            viewModel.removeBackgroundImage()
-                            imageUri = null
-                            type = BackgroundType.SOLID
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.45f)),
-                        modifier = Modifier.testTag("remove_background_image_button")
-                    ) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove photo", tint = colors.error, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Remove", color = colors.error)
-                    }
+                OutlinedButton(
+                    onClick = {
+                        videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, if (!videoUri.isNullOrBlank()) colors.mint else colors.border),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("background_import_video_button")
+                ) {
+                    Icon(Icons.Rounded.VideoFile, contentDescription = null, tint = colors.lavender, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        if (!videoUri.isNullOrBlank()) "Replace Video ✓" else "Import Video",
+                        color = colors.ink,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (!imageUri.isNullOrBlank() || !videoUri.isNullOrBlank()) {
+                OutlinedButton(
+                    onClick = {
+                        viewModel.removeBackgroundImage()
+                        imageUri = null
+                        videoUri = null
+                        type = BackgroundType.SOLID
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.error.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("remove_background_image_button")
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove imported media", tint = colors.error, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Remove Imported Media", color = colors.error)
                 }
             }
 
@@ -674,6 +716,7 @@ fun BackgroundEditorSheet(
                             primaryColorHex = primaryHex,
                             secondaryColorHex = secondaryHex,
                             imageUri = imageUri,
+                            videoUri = videoUri,
                             textureNote = textureNote,
                             environmentDescription = envDesc.trim(),
                             elementsDescription = elementsText.lines().map { it.trim() }.filter { it.isNotBlank() }

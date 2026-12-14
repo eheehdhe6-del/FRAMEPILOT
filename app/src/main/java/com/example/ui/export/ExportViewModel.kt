@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ExportOptions
+import com.example.data.ExportResolutionPreset
 import com.example.data.ExportedPackage
+import com.example.data.ImageExportFormat
 import com.example.data.PackageExporter
 import com.example.data.ProjectStore
 import com.example.domain.model.FramePilotProject
@@ -19,13 +21,27 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class ExportTab {
+    OPENCODE_SPEC,
+    MEDIA_EXPORT
+}
+
 data class ExportUiState(
     val isLoading: Boolean = true,
     val project: FramePilotProject? = null,
     val exportedPackage: ExportedPackage? = null,
     val exportOptions: ExportOptions = ExportOptions(),
     val warningCount: Int = 0,
-    val loadError: String? = null
+    val loadError: String? = null,
+    val activeTab: ExportTab = ExportTab.OPENCODE_SPEC,
+    val imageFormat: ImageExportFormat = ImageExportFormat.PNG,
+    val resolutionPreset: ExportResolutionPreset = ExportResolutionPreset.HD_1080,
+    val selectedSceneIndex: Int = 0,
+    val previewTimeMs: Long = 0L,
+    val staticSlideSeconds: Int = 3,
+    val isExportingMedia: Boolean = false,
+    val mediaExportProgress: Float = 0f,
+    val mediaExportStatus: String = ""
 )
 
 class ExportViewModel(application: Application) : AndroidViewModel(application) {
@@ -59,6 +75,8 @@ class ExportViewModel(application: Application) : AndroidViewModel(application) 
                         exportedPackage = pkgAndWarnings.first,
                         exportOptions = options,
                         warningCount = pkgAndWarnings.second,
+                        selectedSceneIndex = 0,
+                        previewTimeMs = 0L,
                         loadError = null
                     )
                 }
@@ -70,6 +88,40 @@ class ExportViewModel(application: Application) : AndroidViewModel(application) 
                     )
                 }
             }
+        }
+    }
+
+    fun setActiveTab(tab: ExportTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun setImageFormat(format: ImageExportFormat) {
+        _uiState.update { it.copy(imageFormat = format) }
+    }
+
+    fun setResolutionPreset(preset: ExportResolutionPreset) {
+        _uiState.update { it.copy(resolutionPreset = preset) }
+    }
+
+    fun setSelectedSceneIndex(index: Int) {
+        _uiState.update { it.copy(selectedSceneIndex = index.coerceAtLeast(0), previewTimeMs = 0L) }
+    }
+
+    fun setPreviewTimeMs(timeMs: Long) {
+        _uiState.update { it.copy(previewTimeMs = timeMs.coerceAtLeast(0L)) }
+    }
+
+    fun setStaticSlideSeconds(seconds: Int) {
+        _uiState.update { it.copy(staticSlideSeconds = seconds.coerceIn(1, 10)) }
+    }
+
+    fun setMediaExportProgress(isExporting: Boolean, progress: Float = 0f, status: String = "") {
+        _uiState.update {
+            it.copy(
+                isExportingMedia = isExporting,
+                mediaExportProgress = progress.coerceIn(0f, 1f),
+                mediaExportStatus = status
+            )
         }
     }
 
